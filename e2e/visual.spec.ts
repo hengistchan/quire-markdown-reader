@@ -103,7 +103,7 @@ for (const theme of ['light', 'dark'] as const) {
       await installThemeGallery(page);
       await setTheme(context, theme);
       await page.getByRole('button', { name: 'Open', exact: true }).click();
-      await page.getByRole('button', { name: 'Open folder' }).click();
+      await page.locator('.open-menu').getByRole('button', { name: 'Open folder' }).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Quire Visual System v2' })).toBeVisible();
       await expect(page.locator('.context-panel')).toBeVisible();
 

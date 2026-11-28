@@ -12,6 +12,11 @@ const labels: DocumentEnhancementLabels = {
   resetZoom: 'Reset zoom',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
+  embedTitle: 'Embedded content',
+  embedPrivacyNote: 'External content stays unloaded until you choose to load it.',
+  embedLoad: 'Load embed',
+  embedUnload: 'Unload',
+  embedOpenExternal: 'Open in new tab',
 };
 
 function createArticle(markup: string): HTMLElement {
@@ -374,6 +379,63 @@ describe('document enhancements', () => {
     lightboxZoomOut.click();
     expect(lightboxReset.textContent).toBe('100%');
 
+    cleanup();
+  });
+
+  it('renders embed placeholders by default and loads sandboxed iframes on demand', () => {
+    const article = createArticle(
+      '<div class="embed-shell" data-embed-src="https://player.bilibili.com/player.html?bvid=BV1xx411c7mD" data-embed-state="blocked" data-embed-title="Bilibili demo" data-embed-aspect="560 / 315"></div>',
+    );
+    const cleanup = enhanceDocument(article, labels, { referrerPolicy: 'no-referrer' });
+    const shell = article.querySelector<HTMLElement>('.embed-shell')!;
+
+    expect(shell.querySelector('iframe')).toBeNull();
+    expect(shell.textContent).toContain('player.bilibili.com');
+    expect(shell.textContent).toContain('Bilibili demo');
+    const externalLink = shell.querySelector<HTMLAnchorElement>('a[data-embed-external="true"]')!;
+    expect(externalLink.href).toBe('https://player.bilibili.com/player.html?bvid=BV1xx411c7mD');
+    expect(externalLink.target).toBe('_blank');
+    expect(externalLink.rel).toBe('noopener noreferrer');
+
+    shell.querySelector<HTMLButtonElement>('[data-embed-action="load"]')!.click();
+    expect(shell.dataset.embedState).toBe('loaded');
+    const iframe = shell.querySelector<HTMLIFrameElement>('iframe.embed-frame')!;
+    expect(iframe).toBeTruthy();
+    expect(iframe.src).toBe('https://player.bilibili.com/player.html?bvid=BV1xx411c7mD');
+    expect(iframe.title).toBe('Bilibili demo');
+    expect(iframe.getAttribute('sandbox')).toBe(
+      'allow-scripts allow-same-origin allow-forms allow-presentation allow-popups allow-popups-to-escape-sandbox',
+    );
+    expect(iframe.getAttribute('sandbox')).not.toContain('allow-top-navigation');
+    expect(iframe.allow).toBe('fullscreen; picture-in-picture');
+    expect(iframe.referrerPolicy).toBe('no-referrer');
+    expect(iframe.style.aspectRatio).toBe('560 / 315');
+
+    // Re-enhancing with updated labels/referrerPolicy keeps the mounted iframe intact.
+    cleanup();
+    const cleanup2 = enhanceDocument(
+      article,
+      { ...labels, embedUnload: '收起', embedOpenExternal: '在新标签页打开' },
+      { referrerPolicy: 'origin' },
+    );
+    expect(shell.querySelector('iframe.embed-frame')).toBe(iframe);
+    expect(iframe.referrerPolicy).toBe('strict-origin-when-cross-origin');
+    const unload = shell.querySelector<HTMLButtonElement>('[data-embed-action="unload"]')!;
+    expect(unload.textContent).toBe('收起');
+
+    unload.click();
+    expect(shell.dataset.embedState).toBe('blocked');
+    expect(shell.querySelector('iframe')).toBeNull();
+    expect(document.activeElement).toBe(shell.querySelector('[data-embed-action="load"]'));
+    cleanup2();
+  });
+
+  it('removes tampered embed shells whose URL fails validation', () => {
+    const article = createArticle(
+      '<div class="embed-shell" data-embed-src="javascript:alert(1)" data-embed-state="blocked"></div>',
+    );
+    const cleanup = enhanceDocument(article, labels);
+    expect(article.querySelector('.embed-shell')).toBeNull();
     cleanup();
   });
 });

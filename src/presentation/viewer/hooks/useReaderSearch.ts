@@ -9,7 +9,17 @@ function clearSearchHighlights(article: HTMLElement): void {
   article.normalize();
 }
 
-function revealSearchResult(article: HTMLElement, result: DocumentSearchResult, query: string): void {
+function matchOffsets(text: string, needle: string): number[] {
+  const offsets: number[] = [];
+  let index = text.indexOf(needle);
+  while (index >= 0) {
+    offsets.push(index);
+    index = text.indexOf(needle, index + needle.length);
+  }
+  return offsets;
+}
+
+function revealSearchResult(article: HTMLElement, result: DocumentSearchResult, query: string, source: string): void {
   clearSearchHighlights(article);
   const candidates = [...article.querySelectorAll<HTMLElement>('[data-source-line-start]')]
     .filter((element) => {
@@ -27,23 +37,53 @@ function revealSearchResult(article: HTMLElement, result: DocumentSearchResult, 
 
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return;
-  const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+  const sourceLines = source.split('\n');
+  const sourceStartLine = Number(target.dataset.sourceLineStart) || 1;
+  const sourceEndLine = Number(target.dataset.sourceLineEnd) || sourceLines.length;
+  const sourceStart = sourceLines.slice(0, sourceStartLine - 1).reduce((offset, line) => offset + line.length + 1, 0);
+  const sourceText = sourceLines
+    .slice(sourceStartLine - 1, sourceEndLine)
+    .join('\n')
+    .toLocaleLowerCase();
+  const sourceMatches = matchOffsets(sourceText, needle);
+  const occurrence = sourceMatches.indexOf(result.startOffset - sourceStart);
+  const walker = article.ownerDocument.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+  const textNodes: Text[] = [];
   let node = walker.nextNode();
   while (node) {
-    const text = node.textContent ?? '';
-    const matchIndex = text.toLocaleLowerCase().indexOf(needle);
-    if (matchIndex >= 0) {
-      const range = document.createRange();
-      range.setStart(node, matchIndex);
-      range.setEnd(node, matchIndex + query.trim().length);
-      const mark = document.createElement('mark');
-      mark.dataset.quireSearchHit = 'true';
-      range.surroundContents(mark);
-      mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      break;
-    }
+    if (!node.parentElement?.closest('button, script, style, .header-anchor, .diagram-toolbar, .embed-shell'))
+      textNodes.push(node as Text);
     node = walker.nextNode();
   }
+  const renderedText = textNodes
+    .map((textNode) => textNode.data)
+    .join('')
+    .toLocaleLowerCase();
+  const renderedMatches = matchOffsets(renderedText, needle);
+  // Hidden source text, such as a link destination, must not select another visible hit.
+  if (occurrence < 0 || sourceMatches.length !== renderedMatches.length) return;
+  const matchIndex = renderedMatches[occurrence];
+  if (matchIndex === undefined) return;
+  const matchEnd = matchIndex + query.trim().length;
+  let renderedOffset = 0;
+  let firstMark: HTMLElement | undefined;
+  for (const textNode of textNodes) {
+    const nodeEnd = renderedOffset + textNode.length;
+    const start = Math.max(matchIndex, renderedOffset);
+    const end = Math.min(matchEnd, nodeEnd);
+    if (start < end) {
+      const range = article.ownerDocument.createRange();
+      range.setStart(textNode, start - renderedOffset);
+      range.setEnd(textNode, end - renderedOffset);
+      const mark = article.ownerDocument.createElement('mark');
+      mark.dataset.quireSearchHit = 'true';
+      range.surroundContents(mark);
+      firstMark ??= mark;
+    }
+    renderedOffset = nodeEnd;
+    if (renderedOffset >= matchEnd) break;
+  }
+  firstMark?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 interface ReaderSearchOptions {
@@ -58,6 +98,7 @@ export function useReaderSearch(options: ReaderSearchOptions) {
   const [commandQuery, setCommandQuery] = useState('');
   const [fileFilter, setFileFilter] = useState('');
   const deferredQuery = useDeferredValue(commandQuery);
+  const deferredFileFilter = useDeferredValue(fileFilter);
   const commandMatches = useMemo(
     () => searchMarkdown(options.source, deferredQuery, 8),
     [deferredQuery, options.source],
@@ -67,17 +108,18 @@ export function useReaderSearch(options: ReaderSearchOptions) {
     if (!needle || !options.workspace) return [];
     return options.workspace.files.filter((file) => file.path.toLocaleLowerCase().includes(needle)).slice(0, 8);
   }, [deferredQuery, options.workspace]);
-  const filteredFiles =
-    fileFilter.trim() && options.workspace
-      ? options.workspace.files.filter((file) => file.path.toLowerCase().includes(fileFilter.trim().toLowerCase()))
-      : [];
+  const filteredFiles = useMemo(() => {
+    const needle = deferredFileFilter.trim().toLowerCase();
+    if (!needle || !options.workspace) return [];
+    return options.workspace.files.filter((file) => file.path.toLowerCase().includes(needle));
+  }, [deferredFileFilter, options.workspace]);
 
   const jumpToSearchResult = (result: DocumentSearchResult) => {
     const query = commandQuery;
     options.closeOverlay();
     setCommandQuery('');
     requestAnimationFrame(() => {
-      if (options.articleRef.current) revealSearchResult(options.articleRef.current, result, query);
+      if (options.articleRef.current) revealSearchResult(options.articleRef.current, result, query, options.source);
     });
   };
 

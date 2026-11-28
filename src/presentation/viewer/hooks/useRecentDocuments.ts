@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RecentItem, RecentItemInput } from '../../../application/ports/recentRepository';
 import type { ReaderController } from '../../../application/reader/readerController';
 import type { DocumentSession } from '../../../domain/documentSession';
@@ -23,18 +23,34 @@ function recentId(session: DocumentSession): string | undefined {
 export function useRecentDocuments(controller: ReaderController, session: DocumentSession, activeHeadingId?: string) {
   const [items, setItems] = useState<RecentItem[]>([]);
   const [resumeTarget, setResumeTarget] = useState<ResumeTarget>();
+  const revision = useRef(0);
+  useEffect(
+    () =>
+      controller.subscribeRecent?.((next) => {
+        revision.current += 1;
+        setItems(next);
+      }) ?? (() => {}),
+    [controller],
+  );
 
   useReadingPosition(
     recentId(session),
     activeHeadingId,
-    (id, position, headingId) => controller.updateRecentPosition(id, position, headingId),
-    setItems,
+    async (id, position, headingId) => {
+      const started = revision.current;
+      const next = await controller.updateRecentPosition(id, position, headingId);
+      return { next, started };
+    },
+    ({ next, started }) => {
+      if (started === revision.current) setItems(next);
+    },
   );
 
   const record = useCallback(
     async (item: RecentItemInput, signal?: AbortSignal) => {
+      const started = revision.current;
       const nextItems = await controller.rememberRecent(item);
-      if (!signal?.aborted) setItems(nextItems);
+      if (!signal?.aborted && started === revision.current) setItems(nextItems);
     },
     [controller],
   );

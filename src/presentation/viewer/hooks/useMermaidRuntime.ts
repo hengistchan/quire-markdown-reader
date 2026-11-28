@@ -1,10 +1,41 @@
 import { useEffect, type RefObject } from 'react';
-import { resolveMermaidTheme } from '../theme/mermaidTheme';
+
+type MermaidSupport = {
+  mermaid: typeof import('mermaid').default;
+  assertMermaidResourcePolicy: typeof import('../mermaidResourcePolicy').assertMermaidResourcePolicy;
+  mermaidResourceConfig: typeof import('../mermaidResourcePolicy').mermaidResourceConfig;
+  resolveMermaidTheme: typeof import('../theme/mermaidTheme').resolveMermaidTheme;
+};
 
 const MERMAID_CACHE_LIMIT = 50;
 const mermaidSvgCache = new Map<string, string>();
 const mermaidRenderTokens = new WeakMap<HTMLElement, symbol>();
 let mermaidRenderQueue: Promise<void> = Promise.resolve();
+let mermaidSupportPromise: Promise<MermaidSupport> | undefined;
+let loadedMermaidSupport: MermaidSupport | undefined;
+
+function loadMermaidSupport(): Promise<MermaidSupport> {
+  if (loadedMermaidSupport) return Promise.resolve(loadedMermaidSupport);
+  mermaidSupportPromise ??= Promise.all([
+    import('mermaid'),
+    import('../mermaidResourcePolicy'),
+    import('../theme/mermaidTheme'),
+  ])
+    .then(([mermaidModule, policyModule, themeModule]) => {
+      loadedMermaidSupport = {
+        mermaid: mermaidModule.default,
+        assertMermaidResourcePolicy: policyModule.assertMermaidResourcePolicy,
+        mermaidResourceConfig: policyModule.mermaidResourceConfig,
+        resolveMermaidTheme: themeModule.resolveMermaidTheme,
+      };
+      return loadedMermaidSupport;
+    })
+    .catch((error: unknown) => {
+      mermaidSupportPromise = undefined;
+      throw error;
+    });
+  return mermaidSupportPromise;
+}
 
 function enqueueMermaidRender(task: () => Promise<void>): Promise<void> {
   const next = mermaidRenderQueue.then(task, task);
@@ -22,7 +53,6 @@ export function useMermaidRuntime(
     let cancelled = false;
     let observer: IntersectionObserver | undefined;
     const effectRenders = new Map<HTMLElement, symbol>();
-    const resolvedTheme = resolveMermaidTheme(document.documentElement, readerTheme);
     const renderNode = async (node: HTMLElement) => {
       const encoded = node.dataset.mermaidSource;
       if (!encoded) return;
@@ -34,39 +64,60 @@ export function useMermaidRuntime(
         node.removeAttribute('data-mermaid-theme');
       }
       if (node.dataset.resourceState === 'rendering' && mermaidRenderTokens.has(node)) return;
-      const cacheKey = `${resolvedTheme.cacheVersion}:${encoded}`;
-      const cached = mermaidSvgCache.get(cacheKey);
-      if (cached?.includes('<svg')) {
-        node.innerHTML = cached;
-        node.dataset.resourceState = 'ready';
-        node.dataset.mermaidTheme = readerTheme;
-        node.removeAttribute('aria-busy');
-        return;
+      if (loadedMermaidSupport) {
+        const resolved = loadedMermaidSupport.resolveMermaidTheme(document.documentElement, readerTheme);
+        const fastKey = `${resolved.cacheVersion}:resource-policy-v1:${encoded}`;
+        const fastCached = mermaidSvgCache.get(fastKey);
+        if (fastCached?.includes('<svg')) {
+          node.innerHTML = fastCached;
+          node.dataset.resourceState = 'ready';
+          node.dataset.mermaidTheme = readerTheme;
+          node.removeAttribute('aria-busy');
+          return;
+        }
+        if (fastCached) mermaidSvgCache.delete(fastKey);
       }
-      if (cached) mermaidSvgCache.delete(cacheKey);
-      const token = Symbol(cacheKey);
+      const token = Symbol(encoded);
       mermaidRenderTokens.set(node, token);
       effectRenders.set(node, token);
       node.dataset.resourceState = 'rendering';
       node.setAttribute('aria-busy', 'true');
       node.removeAttribute('data-resource-error');
-      const source = decodeURIComponent(encoded);
       await enqueueMermaidRender(async () => {
         let lastError: unknown;
+        let source = encoded;
         try {
-          const { default: mermaid } = await import('mermaid');
+          source = decodeURIComponent(encoded);
+          const { mermaid, assertMermaidResourcePolicy, mermaidResourceConfig, resolveMermaidTheme } =
+            await loadMermaidSupport();
+          if (cancelled || !node.isConnected || mermaidRenderTokens.get(node) !== token) return;
+          const resolvedTheme = resolveMermaidTheme(document.documentElement, readerTheme);
+          const cacheKey = `${resolvedTheme.cacheVersion}:resource-policy-v1:${encoded}`;
+          const cached = mermaidSvgCache.get(cacheKey);
+          if (cached?.includes('<svg')) {
+            node.innerHTML = cached;
+            node.dataset.resourceState = 'ready';
+            node.dataset.mermaidTheme = readerTheme;
+            node.removeAttribute('data-resource-error');
+            return;
+          }
+          if (cached) mermaidSvgCache.delete(cacheKey);
+          const config = {
+            startOnLoad: false,
+            securityLevel: 'strict' as const,
+            theme: resolvedTheme.theme,
+            themeVariables: resolvedTheme.themeVariables,
+            fontFamily: resolvedTheme.themeVariables.fontFamily as string,
+            ...mermaidResourceConfig,
+          };
+          mermaid.initialize(config);
+          await assertMermaidResourcePolicy(mermaid, source);
           for (let attempt = 1; attempt <= 2; attempt += 1) {
             if (cancelled || !node.isConnected || mermaidRenderTokens.get(node) !== token) return;
             node.textContent = source;
             node.removeAttribute('data-processed');
             try {
-              mermaid.initialize({
-                startOnLoad: false,
-                securityLevel: 'strict',
-                theme: resolvedTheme.theme,
-                themeVariables: resolvedTheme.themeVariables,
-                fontFamily: resolvedTheme.themeVariables.fontFamily as string,
-              });
+              mermaid.initialize(config);
               await mermaid.run({ nodes: [node], suppressErrors: true });
               if (cancelled || !node.isConnected || mermaidRenderTokens.get(node) !== token) return;
               if (!node.querySelector('svg')) throw new Error('Mermaid completed without producing an SVG.');

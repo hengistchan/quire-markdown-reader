@@ -9,8 +9,9 @@ import type {
 import type { ResolvedAsset } from '../../application/documents/documentResource';
 import { isMarkdownLink, isRelativeUrl, isRemoteUrl, linkFragment } from '../../core/paths';
 import { RemoteDocumentError } from '../../shared/errors/remoteDocumentError';
+import { MAX_DOCUMENT_BYTES } from '../../shared/documentLimits';
 
-export const MAX_REMOTE_BYTES = 5 * 1024 * 1024;
+export const MAX_REMOTE_BYTES = MAX_DOCUMENT_BYTES;
 export const REMOTE_TIMEOUT_MS = 20_000;
 
 export { RemoteDocumentError as RemoteMarkdownError } from '../../shared/errors/remoteDocumentError';
@@ -127,11 +128,13 @@ export async function fetchRemoteMarkdown(
 
 export class RemoteDocumentSource implements DocumentSource {
   readonly identity: DocumentIdentity;
+  private resolvedUrl: string;
 
   constructor(
     private readonly url: string,
     private readonly fetcher: typeof fetch = fetch,
   ) {
+    this.resolvedUrl = url;
     this.identity = {
       sourceKind: 'remote',
       stableId: url,
@@ -149,6 +152,7 @@ export class RemoteDocumentSource implements DocumentSource {
     const priorState = previous.remoteState ?? { url: this.url };
     const result = await fetchRemoteMarkdown(priorState.url, priorState, this.fetcher, { signal });
     if (!result.document) {
+      this.resolvedUrl = result.state.url;
       return {
         changed: false,
         snapshot: { ...previous, remoteState: result.state, metadata: remoteMetadata(result.state) },
@@ -160,7 +164,7 @@ export class RemoteDocumentSource implements DocumentSource {
   async resolveAsset(href: string): Promise<ResolvedAsset> {
     if (!isRelativeUrl(href)) return { type: 'unavailable', reason: 'unsupported' };
     try {
-      return { type: 'url', url: new URL(href, this.url).href, disposable: false };
+      return { type: 'url', url: new URL(href, this.resolvedUrl).href, disposable: false };
     } catch {
       return { type: 'unavailable', reason: 'invalid-url' };
     }
@@ -169,7 +173,7 @@ export class RemoteDocumentSource implements DocumentSource {
   resolveLink(href: string): LinkResolution {
     if (href.startsWith('#')) return { type: 'fragment', fragment: linkFragment(href) ?? '' };
     try {
-      const url = new URL(href, this.url).href;
+      const url = new URL(href, this.resolvedUrl).href;
       return isMarkdownLink(url)
         ? { type: 'remote-document', url, fragment: linkFragment(url) }
         : { type: 'external', url };
@@ -181,6 +185,7 @@ export class RemoteDocumentSource implements DocumentSource {
   dispose(): void {}
 
   private snapshot(document: ImportedDocument, state: RemoteDocumentState): DocumentSnapshot {
+    this.resolvedUrl = state.url;
     const identity =
       state.url === this.identity.stableId
         ? this.identity

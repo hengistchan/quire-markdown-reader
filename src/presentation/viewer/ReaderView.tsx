@@ -1,4 +1,4 @@
-import { lazy, Suspense, type CSSProperties } from 'react';
+import { lazy, Suspense, useMemo, type CSSProperties } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,7 +7,9 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   File,
+  FilePlus2,
   FolderOpen,
+  Globe2,
   ListTree,
   LoaderCircle,
   MoreHorizontal,
@@ -20,6 +22,7 @@ import {
 import { MoreMenu } from './components/MoreMenu';
 import { OpenMenu } from './components/OpenMenu';
 import { OutlinePanel } from './components/OutlinePanel';
+import { ReadingProgressBar } from './components/ReadingProgressBar';
 import { UrlDialog } from './components/UrlDialog';
 import { WorkspaceTree } from './components/WorkspaceTree';
 import type { ReaderViewModel } from './hooks/useReaderController';
@@ -51,9 +54,9 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
     handleArticleClick,
     headings,
     htmlMarkup,
+    largeDocument,
     jumpToHeading,
     openRemote,
-    progress,
     readMinutes,
     remoteState,
     session,
@@ -132,7 +135,18 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
   const { dragActive, fileInput, handleDrop, handleFile, handleOpenFile, handlePaste, setDragActive, shortcutLabels } =
     input;
   const { items: recent, open: openRecent, remove: removeRecent, viewAll: viewAllRecent } = recentResources;
-  const scopedCustomCss = scopeCustomCss(settings.customCss);
+  const scopedCustomCss = useMemo(() => scopeCustomCss(settings.customCss), [settings.customCss]);
+  const closeNarrowPanel = () => {
+    if (window.matchMedia('(max-width: 760px)').matches) setSidebarMode(null);
+  };
+  const openPanelFile = (file: Parameters<typeof openWorkspaceFile>[0]) => {
+    closeNarrowPanel();
+    void openWorkspaceFile(file);
+  };
+  const jumpFromOutline = (id: string) => {
+    closeNarrowPanel();
+    jumpToHeading(id);
+  };
 
   return (
     <div
@@ -155,9 +169,7 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
       onDrop={(event) => void handleDrop(event)}
       onPaste={handlePaste}
     >
-      {settings.showReadingProgress && (
-        <div className="reading-progress" style={{ transform: `scaleX(${progress / 100})` }} />
-      )}
+      {settings.showReadingProgress && <ReadingProgressBar resetKey={htmlMarkup.__html} />}
       <aside className="navigation-rail" aria-label={t('documentNavigation')}>
         <img className="rail-brand" src="/icon/96.png" alt="Quire" />
         <div className="rail-actions">
@@ -278,6 +290,7 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
                 onCommand={() => openCommandPalette()}
                 onOutline={toggleOutlinePanel}
                 onSettings={() => setActiveOverlay('settings')}
+                onClose={() => setActiveOverlay(null)}
               />
             )}
           </div>
@@ -307,6 +320,9 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
               <div>
                 <strong>{workspace?.name ?? t('restoreTitle')}</strong>
                 <div className="context-heading-actions">
+                  <button className="context-close" onClick={() => setSidebarMode(null)} aria-label={t('closeSidebar')}>
+                    <X />
+                  </button>
                   {workspace && hasDirectories && (
                     <button
                       onClick={toggleAllDirectories}
@@ -336,6 +352,7 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
                   value={fileFilter}
                   onChange={(event) => setFileFilter(event.target.value)}
                   placeholder={t('filterFiles')}
+                  aria-label={t('filterFiles')}
                 />
               </label>
             )}
@@ -352,23 +369,31 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
             )}
             <nav className="context-files">
               {fileFilter.trim() ? (
-                filteredFiles.map((file) => (
-                  <button
-                    key={file.id}
-                    className={`file-row filtered ${activeFile?.id === file.id ? 'active' : ''}`}
-                    onClick={() => void openWorkspaceFile(file)}
-                  >
-                    <File />
-                    <span>{file.path}</span>
-                  </button>
-                ))
+                filteredFiles.length ? (
+                  filteredFiles.map((file) => (
+                    <button
+                      key={file.id}
+                      className={`file-row filtered ${activeFile?.id === file.id ? 'active' : ''}`}
+                      onClick={() => openPanelFile(file)}
+                      aria-current={activeFile?.id === file.id ? 'page' : undefined}
+                    >
+                      <File />
+                      <span>{file.path}</span>
+                    </button>
+                  ))
+                ) : (
+                  <div className="file-filter-empty" role="status">
+                    <p>{t('noFileMatches')}</p>
+                    <button onClick={() => setFileFilter('')}>{t('clearFilter')}</button>
+                  </div>
+                )
               ) : workspace?.tree.length ? (
                 <WorkspaceTree
                   nodes={workspace.tree}
                   activeId={activeFile?.id}
                   collapsed={collapsedDirectories}
                   onToggle={toggleDirectory}
-                  onOpen={(file) => void openWorkspaceFile(file)}
+                  onOpen={openPanelFile}
                 />
               ) : null}
             </nav>
@@ -387,14 +412,17 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
               <span>{t('onThisPage')}</span>
               <div>
                 <strong>{title}</strong>
+                <button className="context-close" onClick={() => setSidebarMode(null)} aria-label={t('closeSidebar')}>
+                  <X />
+                </button>
               </div>
             </div>
             <OutlinePanel
               headings={headings}
               activeId={activeHeadingId}
-              progress={progress}
+              progressKey={htmlMarkup.__html}
               t={t}
-              onJump={jumpToHeading}
+              onJump={jumpFromOutline}
             />
           </aside>
         )}
@@ -425,11 +453,32 @@ export function ReaderView({ view }: { view: ReaderViewModel }) {
           {session.kind !== 'welcome' && (
             <div className="document-meta">
               {readMinutes} {t('minuteRead')}
+              {largeDocument && (
+                <p className="large-document-notice" role="status">
+                  {t('largeDocumentNotice')}
+                </p>
+              )}
             </div>
+          )}
+          {session.kind === 'welcome' && (
+            <section className="welcome-actions" aria-label={t('getStarted')}>
+              <button className="primary-button" onClick={() => void handleOpenFile()}>
+                <FilePlus2 />
+                {t('chooseFileAction')}
+              </button>
+              <button className="quiet-button" onClick={() => void handleDirectory()}>
+                <FolderOpen />
+                {t('connectFolderAction')}
+              </button>
+              <button className="quiet-button" onClick={() => setActiveOverlay('url-dialog')}>
+                <Globe2 />
+                {t('pasteUrlAction')}
+              </button>
+            </section>
           )}
           <article
             ref={articleRef}
-            className={`markdown-body font-${settings.fontFamily}`}
+            className={`markdown-body font-${settings.fontFamily} ${largeDocument ? 'large-document' : ''}`}
             onClick={handleArticleClick}
             dangerouslySetInnerHTML={htmlMarkup}
           />

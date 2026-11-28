@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { RecentItemInput } from '../../../application/ports/recentRepository';
-import type { RecentResourceInput } from '../../../application/ports/recentResourceRepository';
+import type { RecentItem } from '../../../application/ports/recentRepository';
+import type { RecentResource } from '../../../application/ports/recentResourceRepository';
 import type { ReaderController } from '../../../application/reader/readerController';
 import type { NavigationIntent } from '../../../application/navigation/navigationController';
 import type { NavigationOperationController } from '../../../application/navigation/navigationOperationController';
@@ -10,19 +10,12 @@ import {
   NAVIGATE_LOCAL_MARKDOWN_WORKSPACE,
 } from '../../../core/localMarkdown';
 import { isRemoteUrl, linkFragment } from '../../../core/paths';
-import { normalizeRecentRemoteUrl } from '../../../application/recent/recentResourceService';
-import {
-  createFileSession,
-  createImportedSession,
-  createRemoteSession,
-  createWorkspaceSession,
-  type DocumentSession,
-  type DocumentSessionAction,
-} from '../../../domain/documentSession';
+import type { DocumentSession, DocumentSessionAction } from '../../../domain/documentSession';
 import { toReaderError, type ReaderError } from '../../../shared/errors/readerError';
 import { RemoteDocumentError } from '../../../shared/errors/remoteDocumentError';
 import type { ImportedDocument, SidebarMode, WorkspaceFile, WorkspaceSnapshot } from '../../../shared/types';
 import type { ReaderNavigationModel } from './useReaderNavigation';
+import { assertDocumentSize } from '../../../shared/documentLimits';
 
 interface DocumentOpenOptions {
   controller: ReaderController;
@@ -30,9 +23,8 @@ interface DocumentOpenOptions {
   navigation: ReaderNavigationModel;
   dispatchSession(action: DocumentSessionAction): void;
   queueDocumentNavigation(fragment?: string): void;
-  recordRecent(item: RecentItemInput, signal?: AbortSignal): Promise<void>;
-  rememberRecentResource(resource: RecentResourceInput, signal?: AbortSignal): Promise<void>;
-  updateRecentWorkspaceDocument(workspaceId: string, filePath: string, signal?: AbortSignal): Promise<void>;
+  replaceRecent(items: RecentItem[]): void;
+  replaceRecentResources(items: RecentResource[]): void;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode | null>>;
   closeOverlay(): void;
   showError(error: ReaderError | undefined): void;
@@ -48,9 +40,8 @@ export function useDocumentOpen(options: DocumentOpenOptions) {
     navigation,
     dispatchSession,
     queueDocumentNavigation,
-    recordRecent,
-    rememberRecentResource,
-    updateRecentWorkspaceDocument,
+    replaceRecent,
+    replaceRecentResources,
     setSidebarMode,
     closeOverlay,
     showError,
@@ -71,26 +62,32 @@ export function useDocumentOpen(options: DocumentOpenOptions) {
     ) => {
       const signal = operationSignal ?? navigationOperation.begin();
       if (signal.aborted) return;
-      const opened = await controller.openImported(imported, signal, existingSessionId);
-      if (signal.aborted) return;
-      if (window.top !== window && imported.sourceUrl && isLocalMarkdownUrl(imported.sourceUrl)) {
-        embeddedLocalSourceUrl.current = imported.sourceUrl;
-      }
-      dispatchSession({ type: 'replace', session: createImportedSession(imported) });
-      if (navigationMode !== 'traverse')
-        navigation.record(
+      try {
+        await controller.openDocument(
+          { kind: 'imported', document: imported, sessionId: existingSessionId },
           {
-            document: { kind: 'imported', sessionId: opened.sessionId },
+            signal,
             fragment,
+            intent: navigationMode,
+            onOpened(next) {
+              if (window.top !== window && imported.sourceUrl && isLocalMarkdownUrl(imported.sourceUrl)) {
+                embeddedLocalSourceUrl.current = imported.sourceUrl;
+              }
+              dispatchSession({ type: 'replace', session: next });
+              setSidebarMode((current) => (current === 'files' ? null : current));
+              showError(undefined);
+              queueDocumentNavigation(fragment);
+              scrollTo({ top: 0 });
+            },
           },
-          navigationMode,
         );
-      setSidebarMode((current) => (current === 'files' ? null : current));
-      showError(undefined);
-      queueDocumentNavigation(fragment);
-      scrollTo({ top: 0 });
+      } catch (caught) {
+        if (signal.aborted) return;
+        if (operationSignal) throw caught;
+        showError(toReaderError(caught, 'file-read-failed'));
+      }
     },
-    [controller, dispatchSession, navigation, navigationOperation, queueDocumentNavigation, setSidebarMode, showError],
+    [controller, dispatchSession, navigationOperation, queueDocumentNavigation, setSidebarMode, showError],
   );
 
   const openWorkspaceFile = useCallback(
@@ -105,75 +102,49 @@ export function useDocumentOpen(options: DocumentOpenOptions) {
       if (signal.aborted) return;
       const targetWorkspace = currentWorkspace ?? (session.kind === 'workspace' ? session.workspace : undefined);
       if (!targetWorkspace) throw new Error('A workspace is required to open a workspace file.');
-      const snapshot = await controller.openWorkspaceFile(targetWorkspace, file, signal);
-      if (signal.aborted) return;
-      if (snapshot.metadata.lastModified === undefined || snapshot.metadata.size === undefined) {
-        throw new Error('A local file snapshot requires modification metadata.');
-      }
-      if (targetWorkspace.id) {
-        await recordRecent(
+      try {
+        await controller.openDocument(
+          { kind: 'workspace-file', workspace: targetWorkspace, file },
           {
-            id: `workspace-file:${targetWorkspace.id}:${file.path}`,
-            title: file.name,
-            kind: 'workspace-file',
-            workspaceId: targetWorkspace.id,
-            filePath: file.path,
-          },
-          signal,
-        );
-        if (signal.aborted) return;
-        await updateRecentWorkspaceDocument(targetWorkspace.id, file.path, signal);
-        if (signal.aborted) return;
-      }
-      dispatchSession({
-        type: 'replace',
-        session: createWorkspaceSession(
-          targetWorkspace,
-          file,
-          snapshot.markdown,
-          snapshot.metadata.lastModified,
-          snapshot.metadata.size,
-        ),
-      });
-      if (targetWorkspace.id) {
-        if (navigationMode !== 'traverse')
-          navigation.record(
-            {
-              document: { kind: 'workspace-file', workspaceId: targetWorkspace.id, filePath: file.path },
-              fragment,
+            signal,
+            fragment,
+            intent: navigationMode,
+            onRecent: replaceRecent,
+            onRecentResources: replaceRecentResources,
+            onOpened(next) {
+              dispatchSession({ type: 'replace', session: next });
+              if (
+                targetWorkspace.transient &&
+                navigationMode === 'push' &&
+                embeddedLocalSourceUrl.current &&
+                window.top !== window
+              ) {
+                window.parent.postMessage(
+                  { type: NAVIGATE_LOCAL_MARKDOWN_WORKSPACE, workspaceName: targetWorkspace.name, filePath: file.path },
+                  '*',
+                );
+              }
+              showError(undefined);
+              queueDocumentNavigation(fragment);
+              scrollTo({ top: 0, behavior: 'smooth' });
             },
-            navigationMode,
-          );
-      }
-      if (
-        targetWorkspace.transient &&
-        navigationMode === 'push' &&
-        embeddedLocalSourceUrl.current &&
-        window.top !== window
-      ) {
-        window.parent.postMessage(
-          {
-            type: NAVIGATE_LOCAL_MARKDOWN_WORKSPACE,
-            workspaceName: targetWorkspace.name,
-            filePath: file.path,
           },
-          '*',
         );
+      } catch (caught) {
+        if (signal.aborted) return;
+        if (operationSignal) throw caught;
+        showError(toReaderError(caught, 'file-read-failed'));
       }
-      showError(undefined);
-      queueDocumentNavigation(fragment);
-      scrollTo({ top: 0, behavior: 'smooth' });
     },
     [
       controller,
       dispatchSession,
-      navigation,
       navigationOperation,
       queueDocumentNavigation,
-      recordRecent,
+      replaceRecent,
+      replaceRecentResources,
       session,
       showError,
-      updateRecentWorkspaceDocument,
     ],
   );
 
@@ -205,55 +176,34 @@ export function useDocumentOpen(options: DocumentOpenOptions) {
         showError({ code: 'file-type-invalid', retryable: false });
         return;
       }
-      const fileId = await controller.saveFile(handle, existingId);
-      if (signal.aborted) return;
-      const file: WorkspaceFile = { id: `file:${fileId}`, name: handle.name, path: handle.name, depth: 0, handle };
-      const snapshot = await controller.openLocalFile(file, signal);
-      if (signal.aborted) return;
-      if (snapshot.metadata.lastModified === undefined || snapshot.metadata.size === undefined) {
-        throw new Error('A local file snapshot requires modification metadata.');
-      }
-      await recordRecent({ id: `local-file:${fileId}`, title: handle.name, kind: 'local-file', fileId }, signal);
-      if (signal.aborted) return;
-      if (rememberResource) {
-        await rememberRecentResource(
-          {
-            id: `local-file:${fileId}`,
-            title: handle.name,
-            kind: 'local-file',
-            fileId,
-          },
+      await controller.openDocument(
+        { kind: 'local-file', handle, fileId: existingId },
+        {
           signal,
-        );
-        if (signal.aborted) return;
-      }
-      dispatchSession({
-        type: 'replace',
-        session: createFileSession(file, snapshot.markdown, snapshot.metadata.lastModified, snapshot.metadata.size),
-      });
-      if (navigationMode !== 'traverse')
-        navigation.record(
-          {
-            document: { kind: 'local-file', fileId },
-            fragment,
+          fragment,
+          intent: navigationMode,
+          rememberResource,
+          onRecent: replaceRecent,
+          onRecentResources: replaceRecentResources,
+          onOpened(next) {
+            dispatchSession({ type: 'replace', session: next });
+            setSidebarMode((current) => (current === 'files' ? null : current));
+            showError(undefined);
+            scrollTo({ top: 0 });
+            closeOverlay();
+            queueDocumentNavigation(fragment);
           },
-          navigationMode,
-        );
-      setSidebarMode((current) => (current === 'files' ? null : current));
-      showError(undefined);
-      scrollTo({ top: 0 });
-      closeOverlay();
-      queueDocumentNavigation(fragment);
+        },
+      );
     },
     [
       closeOverlay,
       controller,
       dispatchSession,
-      navigation,
       navigationOperation,
       queueDocumentNavigation,
-      recordRecent,
-      rememberRecentResource,
+      replaceRecent,
+      replaceRecentResources,
       setSidebarMode,
       showError,
     ],
@@ -267,11 +217,16 @@ export function useDocumentOpen(options: DocumentOpenOptions) {
         showError({ code: 'file-type-invalid', retryable: false });
         return;
       }
-      const markdown = await file.text();
-      if (signal.aborted) return;
-      await openImported({ title: file.name, markdown }, undefined, 'push', undefined, signal);
-      if (signal.aborted) return;
-      closeOverlay();
+      try {
+        assertDocumentSize(file.size);
+        const markdown = await file.text();
+        if (signal.aborted) return;
+        await openImported({ title: file.name, markdown }, undefined, 'push', undefined, signal);
+        if (signal.aborted) return;
+        closeOverlay();
+      } catch (caught) {
+        if (!signal.aborted) showError(toReaderError(caught, 'file-read-failed'));
+      }
     },
     [closeOverlay, navigationOperation, openImported, showError],
   );
@@ -329,59 +284,32 @@ export function useDocumentOpen(options: DocumentOpenOptions) {
             return;
           }
         }
-        const snapshot = await controller.openRemote(value, signal);
-        if (signal.aborted) return;
-        if (!snapshot.remoteState) throw new Error('A remote document snapshot requires refresh state.');
-        const document = {
-          title: snapshot.title,
-          markdown: snapshot.markdown,
-          sourceUrl: snapshot.metadata.sourceUrl,
-        };
-        const documentUrl = new URL(snapshot.remoteState.url);
-        documentUrl.hash = '';
-        await recordRecent(
-          {
-            id: `remote:${documentUrl.href}`,
-            title: snapshot.title,
-            kind: 'remote',
-            url: documentUrl.href,
-          },
-          signal,
-        );
-        if (signal.aborted) return;
-        if (rememberResource) {
-          const resourceUrl = normalizeRecentRemoteUrl(documentUrl.href);
-          await rememberRecentResource(
-            {
-              id: `remote:${resourceUrl}`,
-              title: snapshot.title,
-              kind: 'remote',
-              url: resourceUrl,
-            },
-            signal,
-          );
-          if (signal.aborted) return;
-        }
-        dispatchSession({ type: 'replace', session: createRemoteSession(document, snapshot.remoteState) });
         const fragment = targetFragment ?? linkFragment(value);
-        if (navigationMode !== 'traverse')
-          navigation.record(
-            {
-              document: { kind: 'remote', url: documentUrl.href },
-              fragment,
+        await controller.openDocument(
+          { kind: 'remote', url: value },
+          {
+            signal,
+            fragment,
+            intent: navigationMode,
+            rememberResource,
+            onRecent: replaceRecent,
+            onRecentResources: replaceRecentResources,
+            onOpened(next) {
+              dispatchSession({ type: 'replace', session: next });
+              queueDocumentNavigation(fragment);
+              setSidebarMode((current) => (current === 'files' ? null : current));
+              scrollTo({ top: 0 });
+              closeOverlay();
             },
-            navigationMode,
-          );
-        queueDocumentNavigation(fragment);
-        setSidebarMode((current) => (current === 'files' ? null : current));
-        scrollTo({ top: 0 });
-        closeOverlay();
+          },
+        );
       } catch (caught) {
         if (signal.aborted) return;
         if (caught instanceof RemoteDocumentError && caught.code === 'cancelled') return;
         const readerError = toReaderError(caught, 'remote-network-error');
         showError(readerError);
         if (readerError.retryable) setRemoteRetryUrl(value);
+        if (operationSignal && navigationMode === 'traverse') throw caught;
       } finally {
         signal.removeEventListener('abort', stopLoading);
         if (!signal.aborted) setRemoteLoading(false);
@@ -391,11 +319,10 @@ export function useDocumentOpen(options: DocumentOpenOptions) {
       closeOverlay,
       controller,
       dispatchSession,
-      navigation,
       navigationOperation,
       queueDocumentNavigation,
-      recordRecent,
-      rememberRecentResource,
+      replaceRecent,
+      replaceRecentResources,
       setSidebarMode,
       showError,
     ],
@@ -409,7 +336,7 @@ export function useDocumentOpen(options: DocumentOpenOptions) {
 
   const handleArticleClick = (event: React.MouseEvent<HTMLElement>) => {
     const anchor = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
-    if (!anchor) return;
+    if (!anchor || anchor.dataset.embedExternal === 'true') return;
     const raw = anchor.getAttribute('href');
     if (!raw) return;
     const resolution = controller.resolveLink(raw);

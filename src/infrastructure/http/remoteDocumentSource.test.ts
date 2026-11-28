@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchRemoteMarkdown, RemoteMarkdownError } from './remoteDocumentSource';
+import { fetchRemoteMarkdown, RemoteDocumentSource, RemoteMarkdownError } from './remoteDocumentSource';
 
 describe('fetchRemoteMarkdown', () => {
   it('loads Markdown and records validators for refresh', async () => {
@@ -102,5 +102,51 @@ describe('fetchRemoteMarkdown', () => {
         throw new TypeError('Failed to fetch');
       }),
     ).rejects.toMatchObject({ code: 'network-error' } satisfies Partial<RemoteMarkdownError>);
+  });
+});
+
+describe('RemoteDocumentSource redirects', () => {
+  function responseAt(url: string, markdown = '# Redirected'): Response {
+    const response = new Response(markdown, { headers: { etag: '"redirected"' } });
+    Object.defineProperty(response, 'url', { value: url });
+    return response;
+  }
+
+  it('resolves relative images and document links against the final response URL', async () => {
+    const source = new RemoteDocumentSource('https://example.com/old/README.md', async () =>
+      responseAt('https://example.com/new/docs/README.md'),
+    );
+    const snapshot = await source.load();
+    expect(snapshot.identity.stableId).toBe('https://example.com/new/docs/README.md');
+    await expect(source.resolveAsset('./diagram.png')).resolves.toMatchObject({
+      url: 'https://example.com/new/docs/diagram.png',
+    });
+    expect(source.resolveLink('../next.md#chapter')).toEqual({
+      type: 'remote-document',
+      url: 'https://example.com/new/next.md#chapter',
+      fragment: 'chapter',
+    });
+    expect(source.resolveLink('./manual.html')).toEqual({
+      type: 'external',
+      url: 'https://example.com/new/docs/manual.html',
+    });
+  });
+
+  it('updates the resource base on a later redirect and keeps it after a 304 refresh', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(responseAt('https://example.com/version1/README.md'))
+      .mockResolvedValueOnce(responseAt('https://example.com/version2/README.md'))
+      .mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const source = new RemoteDocumentSource('https://example.com/old/README.md', fetcher);
+    const first = await source.load();
+    const second = await source.refresh(first);
+    expect(fetcher.mock.calls[1]?.[0]).toBe('https://example.com/version1/README.md');
+    await expect(source.resolveAsset('./diagram.png')).resolves.toMatchObject({
+      url: 'https://example.com/version2/diagram.png',
+    });
+    await source.refresh(second.snapshot);
+    expect(fetcher.mock.calls[2]?.[0]).toBe('https://example.com/version2/README.md');
+    expect(source.resolveLink('./next.md')).toMatchObject({ url: 'https://example.com/version2/next.md' });
   });
 });

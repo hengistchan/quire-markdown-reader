@@ -23,6 +23,8 @@ const mermaidMocks = vi.hoisted(() => ({
 
 vi.mock('mermaid', () => ({
   default: {
+    parse: async () => ({ diagramType: 'flowchart-v2', config: {} }),
+    mermaidAPI: { getDiagramFromText: async () => ({ db: {} }) },
     initialize: (config: MermaidConfigMock) => {
       mermaidMocks.state.darkMode = Boolean(config.themeVariables?.darkMode);
     },
@@ -171,7 +173,9 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -201,7 +205,9 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -251,7 +257,9 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -296,7 +304,9 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -396,7 +406,9 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open folder/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open folder/ }),
+    );
     await screen.findByRole('button', { name: 'guide.md' });
     expect(screen.getByRole('button', { name: 'nested' })).toBeTruthy();
 
@@ -469,18 +481,23 @@ describe('Quire viewer experience', () => {
     await screen.findByLabelText('Document navigation');
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
     const palette = await screen.findByRole('dialog', { name: 'Command center' });
-    expect(within(palette).getByRole('button', { name: /Open file/ })).toBeTruthy();
-    expect(within(palette).getByRole('button', { name: /Open folder/ })).toBeTruthy();
-    expect(within(palette).getByRole('button', { name: /Open URL/ })).toBeTruthy();
-    expect(within(palette).getByRole('button', { name: /Enter quiet reading mode/ })).toBeTruthy();
-    expect(within(palette).getByRole('button', { name: /Use dark theme/ })).toBeTruthy();
-    expect(within(palette).getByRole('button', { name: /Reader settings/ })).toBeTruthy();
+    expect(within(palette).getByRole('option', { name: /Open file/ })).toBeTruthy();
+    expect(within(palette).getByRole('option', { name: /Open folder/ })).toBeTruthy();
+    expect(within(palette).getByRole('option', { name: /Open URL/ })).toBeTruthy();
+    expect(within(palette).getByRole('option', { name: /Enter quiet reading mode/ })).toBeTruthy();
+    expect(within(palette).getByRole('option', { name: /Use dark theme/ })).toBeTruthy();
+    expect(within(palette).getByRole('option', { name: /Reader settings/ })).toBeTruthy();
 
     const input = within(palette).getByPlaceholderText('Type a command, filename, or URL…');
     await user.type(input, 'dark');
-    expect(within(palette).getByRole('button', { name: /Use dark theme/ })).toBeTruthy();
+    expect(within(palette).getByRole('option', { name: /Use dark theme/ })).toBeTruthy();
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(within(palette).getByRole('button', { name: /Use dark theme/ }));
+    expect(document.activeElement).toBe(input);
+    expect(
+      within(palette)
+        .getByRole('option', { name: /Use dark theme/ })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
   });
 
   it('resumes the routed workspace file after the browser asks for access again', async () => {
@@ -620,7 +637,7 @@ describe('Quire viewer experience', () => {
     await screen.findByLabelText('Document navigation');
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const firstCommand = within(await screen.findByRole('dialog', { name: 'Command center' }));
-    await user.click(firstCommand.getAllByRole('button', { name: /docs Workspace/ })[0]!);
+    await user.click(firstCommand.getAllByRole('option', { name: /docs Workspace/ })[0]!);
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('First workspace'));
     await user.click(screen.getByRole('button', { name: 'Continue reading' }));
     await waitFor(() =>
@@ -629,7 +646,7 @@ describe('Quire viewer experience', () => {
 
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const commandCenter = within(await screen.findByRole('dialog', { name: 'Command center' }));
-    await user.click(commandCenter.getAllByRole('button', { name: /docs Workspace/ })[1]!);
+    await user.click(commandCenter.getAllByRole('option', { name: /docs Workspace/ })[1]!);
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Second workspace'));
     expect(screen.getByRole('button', { name: 'Previous document' }).hasAttribute('disabled')).toBe(false);
 
@@ -698,13 +715,17 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open folder/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open folder/ }),
+    );
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Workspace A readme'));
     await user.click(screen.getByRole('button', { name: 'design.md' }));
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Last document body.'));
 
     await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open folder/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open folder/ }),
+    );
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Second workspace body.'));
 
     await user.click(screen.getByRole('button', { name: 'Open' }));
@@ -721,7 +742,7 @@ describe('Quire viewer experience', () => {
     const palette = within(await screen.findByRole('dialog', { name: 'Command center' }));
     const searchRecent = palette.getByPlaceholderText('Search recently opened…');
     await user.type(searchRecent, 'workspace a');
-    await user.click(palette.getByRole('button', { name: /Workspace A Workspace/ }));
+    await user.click(palette.getByRole('option', { name: /Workspace A Workspace/ }));
 
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Last document body.'));
     expect(first.requestPermission).toHaveBeenCalledOnce();
@@ -821,13 +842,17 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open folder/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open folder/ }),
+    );
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Workspace body.'));
     expect(document.querySelector('.document-identity strong')?.textContent).toBe('A');
     expect(location.search).toBe('?workspace=workspace-a&file=A.md');
 
     await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -839,7 +864,9 @@ describe('Quire viewer experience', () => {
     expect(new URLSearchParams(location.search).get('remote')).toBe('https://docs.example.com/B.md');
 
     await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open file/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open file/ }),
+    );
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Local body.'));
     expect(document.querySelector('.document-identity strong')?.textContent).toBe('C');
     expect(location.search).toBe('?local=local-c');
@@ -883,7 +910,9 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -950,7 +979,9 @@ describe('Quire viewer experience', () => {
 
     for (const expected of ['First local body.', 'Second local body.']) {
       await user.click(await screen.findByRole('button', { name: 'Open' }));
-      await user.click(screen.getByRole('button', { name: /Open file/ }));
+      await user.click(
+        within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open file/ }),
+      );
       await waitFor(() => expect(document.querySelector('article')?.textContent).toContain(expected));
     }
     expect(document.querySelector('.document-identity strong')?.textContent).toBe('B');
@@ -1011,10 +1042,14 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open file/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open file/ }),
+    );
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Local history body.'));
     await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -1088,10 +1123,14 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open folder/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open folder/ }),
+    );
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Workspace permission body.'));
     await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -1154,7 +1193,9 @@ describe('Quire viewer experience', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open URL/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open URL/ }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'Open Markdown from the web' });
     await user.type(
       within(dialog).getByPlaceholderText('https://example.com/guide.md'),
@@ -1165,7 +1206,9 @@ describe('Quire viewer experience', () => {
     expect(request).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByRole('button', { name: /Open file/ }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('.open-menu')!).getByRole('button', { name: /Open file/ }),
+    );
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Local after remote.'));
     await user.click(screen.getByRole('button', { name: 'Previous document' }));
 
@@ -1189,7 +1232,8 @@ describe('Quire viewer experience', () => {
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Pasted body.'));
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    const file = { name: 'dropped.md', text: async () => '# Dropped heading\n\nDropped body.' } as File;
+    const file = new File(['# Dropped heading\n\nDropped body.'], 'dropped.md');
+    Object.defineProperty(file, 'text', { value: async () => '# Dropped heading\n\nDropped body.' });
     fireEvent.drop(shell, { dataTransfer: { items: [], files: [file] } });
     await waitFor(() => expect(document.querySelector('article')?.textContent).toContain('Dropped body.'));
   });
@@ -1359,13 +1403,13 @@ describe('Quire viewer experience', () => {
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     expect(document.querySelector('.open-menu')).toBeNull();
     const command = await screen.findByRole('dialog', { name: 'Command center' });
-    await user.click(within(command).getByRole('button', { name: /Open URL/ }));
+    await user.click(within(command).getByRole('option', { name: /Open URL/ }));
     expect(screen.queryByRole('dialog', { name: 'Command center' })).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Open Markdown from the web' })).toBeTruthy();
 
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const nextCommand = await screen.findByRole('dialog', { name: 'Command center' });
-    await user.click(within(nextCommand).getByRole('button', { name: /Reader settings/ }));
+    await user.click(within(nextCommand).getByRole('option', { name: /Reader settings/ }));
     expect(screen.queryByRole('dialog', { name: 'Command center' })).toBeNull();
     await waitFor(() => expect(document.querySelector('.settings-drawer[aria-label="Reader settings"]')).toBeTruthy());
   });
@@ -1411,7 +1455,7 @@ describe('Quire viewer experience', () => {
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const palette = await screen.findByRole('dialog', { name: 'Command center' });
     await user.type(within(palette).getByPlaceholderText('Type a command, filename, or URL…'), 'needle');
-    await user.click(within(palette).getByRole('button', { name: /Find the needle in this paragraph/ }));
+    await user.click(within(palette).getByRole('option', { name: /Find the needle in this paragraph/ }));
 
     await waitFor(() => expect(document.querySelector('mark[data-quire-search-hit]')?.textContent).toBe('needle'));
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();

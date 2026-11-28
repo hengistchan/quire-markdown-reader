@@ -21,7 +21,19 @@ export function UrlDialog({
 }) {
   const modalRef = useModalFocus<HTMLDivElement>(loading ? onCancel : onClose);
   return (
-    <div ref={modalRef} className="modal-backdrop" tabIndex={-1} onMouseDown={loading ? undefined : onClose}>
+    <div
+      ref={modalRef}
+      className="modal-backdrop"
+      tabIndex={-1}
+      onMouseDown={
+        loading
+          ? undefined
+          : (event) => {
+              event.preventDefault();
+              onClose();
+            }
+      }
+    >
       <section
         className="url-dialog"
         role="dialog"
@@ -36,12 +48,18 @@ export function UrlDialog({
         <h2 id="url-title">{t('urlTitle')}</h2>
         <p>{t('urlDescription')}</p>
         <input
-          autoFocus
           disabled={loading}
           type="url"
+          aria-label={t('openUrl')}
           value={value}
           onChange={(event) => onValue(event.target.value)}
-          onKeyDown={(event) => !loading && event.key === 'Enter' && onOpen()}
+          onKeyDown={(event) =>
+            !loading &&
+            !event.nativeEvent.isComposing &&
+            event.nativeEvent.keyCode !== 229 &&
+            event.key === 'Enter' &&
+            onOpen()
+          }
           placeholder={t('urlPlaceholder')}
         />
         <div className="dialog-actions">

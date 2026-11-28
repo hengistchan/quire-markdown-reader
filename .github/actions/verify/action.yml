@@ -4,6 +4,9 @@ description: Run the complete Quire source, package, security, and browser verif
 runs:
   using: composite
   steps:
+    - name: Activate declared npm version
+      shell: bash
+      run: npm install --global "$(node -p "require('./package.json').packageManager")"
     - name: Install dependencies
       shell: bash
       run: npm ci
@@ -19,6 +22,9 @@ runs:
     - name: Lint
       shell: bash
       run: npm run lint
+    - name: Check formatting
+      shell: bash
+      run: npm run format:check
     - name: Compile
       shell: bash
       run: npm run compile

@@ -10,12 +10,12 @@ import {
 import type { DocumentSession, DocumentSessionAction } from '../../../domain/documentSession';
 import type { Translator } from '../../../shared/i18n';
 import type { ReaderSettings } from '../../../shared/types';
-import { enhanceDocument } from '../documentEnhancements';
+import { LARGE_DOCUMENT_BYTES } from '../../../shared/documentLimits';
+import { enhanceCodeBlocks } from '../codeEnhancements';
 import { useDocumentNavigation } from './useDocumentNavigation';
 import { useDocumentRefresh } from './useDocumentRefresh';
 import { useDocumentResources } from './useDocumentResources';
 import { useMermaidRuntime } from './useMermaidRuntime';
-import { useReadingProgress } from './useReadingProgress';
 
 interface ReaderDocumentOptions {
   controller: ReaderController;
@@ -31,9 +31,13 @@ export function useReaderDocument(options: ReaderDocumentOptions) {
   const { controller, session, settings, resolvedTheme, t, dispatch, showNotice } = options;
   const [activeHeadingId, setActiveHeadingId] = useState<string>();
   const articleRef = useRef<HTMLElement>(null);
-  const progress = useReadingProgress();
   const queueDocumentNavigation = useDocumentNavigation(setActiveHeadingId);
   const documentFormat = session.kind === 'imported' ? session.format : 'markdown';
+  const largeDocument = useMemo(
+    () =>
+      session.markdown.length * 3 >= LARGE_DOCUMENT_BYTES && new Blob([session.markdown]).size >= LARGE_DOCUMENT_BYTES,
+    [session.markdown],
+  );
   const [markdownRuntime, setMarkdownRuntime] = useState(currentMarkdownFeatureRuntime);
   const renderOptions = useMemo(
     () => ({
@@ -65,20 +69,20 @@ export function useReaderDocument(options: ReaderDocumentOptions) {
     let cancelled = false;
     void loadMarkdownFeatureRuntime(session.markdown, renderOptions)
       .then((runtime) => {
-        if (
-          !cancelled &&
-          (markdownRuntime.highlight !== runtime.highlight ||
-            markdownRuntime.katex !== runtime.katex ||
-            markdownRuntime.texmath !== runtime.texmath)
-        ) {
-          setMarkdownRuntime({ ...runtime });
-        }
+        if (cancelled) return;
+        setMarkdownRuntime((current) =>
+          current.highlight === runtime.highlight &&
+          current.katex === runtime.katex &&
+          current.texmath === runtime.texmath
+            ? current
+            : { ...runtime },
+        );
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [documentFormat, markdownRuntime, renderOptions, session.kind, session.markdown]);
+  }, [documentFormat, renderOptions, session.kind, session.markdown]);
 
   useMermaidRuntime(articleRef, {
     enabled: settings.enableMermaid,
@@ -141,20 +145,55 @@ export function useReaderDocument(options: ReaderDocumentOptions) {
   });
 
   useEffect(() => {
-    if (!articleRef.current) return;
-    return enhanceDocument(articleRef.current, {
-      copied: t('copied'),
-      copyCode: t('copyCode'),
-      copyFailed: t('copyFailed'),
-      diagramControls: t('diagramControls'),
-      expandDiagram: t('expandDiagram'),
-      closeLightbox: t('closeLightbox'),
-      interactiveDiagram: t('interactiveDiagram'),
-      resetZoom: t('resetZoom'),
-      zoomIn: t('zoomIn'),
-      zoomOut: t('zoomOut'),
-    });
-  }, [rendered.html, t]);
+    const article = articleRef.current;
+    if (!article) return;
+    let cancelled = false;
+    const cleanups: Array<() => void> = [
+      enhanceCodeBlocks(article, {
+        copied: t('copied'),
+        copyCode: t('copyCode'),
+        copyFailed: t('copyFailed'),
+      }),
+    ];
+    if (article.querySelector('.mermaid')) {
+      void import('../diagramEnhancements').then(({ enhanceDiagrams }) => {
+        if (cancelled) return;
+        cleanups.push(
+          enhanceDiagrams(article, {
+            diagramControls: t('diagramControls'),
+            expandDiagram: t('expandDiagram'),
+            closeLightbox: t('closeLightbox'),
+            interactiveDiagram: t('interactiveDiagram'),
+            resetZoom: t('resetZoom'),
+            zoomIn: t('zoomIn'),
+            zoomOut: t('zoomOut'),
+          }),
+        );
+      });
+    }
+    if (article.querySelector('.embed-shell[data-embed-src]')) {
+      void import('../embedEnhancements').then(({ enhanceEmbeds }) => {
+        if (cancelled) return;
+        cleanups.push(
+          enhanceEmbeds(
+            article,
+            {
+              embedTitle: t('embedTitle'),
+              embedPrivacyNote: t('embedPrivacyNote'),
+              embedLoad: t('embedLoad'),
+              embedUnload: t('embedUnload'),
+              embedOpenExternal: t('embedOpenExternal'),
+            },
+            { referrerPolicy: settings.remoteImageReferrerPolicy },
+          ),
+        );
+      });
+    }
+    return () => {
+      cancelled = true;
+      cleanups.forEach((cleanup) => cleanup());
+    };
+  }, [rendered.html, settings.remoteImageReferrerPolicy, t]);
 
   useEffect(() => {
     const elements = rendered.headings
@@ -212,8 +251,8 @@ export function useReaderDocument(options: ReaderDocumentOptions) {
 
   return {
     articleRef,
+    largeDocument,
     activeHeadingId,
-    progress,
     queueDocumentNavigation,
     htmlMarkup,
     headings: rendered.headings,

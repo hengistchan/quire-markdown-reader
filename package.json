@@ -1,6 +1,6 @@
 {
   "name": "quire-markdown-reader",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "An open-source, read-only Markdown reader and local document workspace for browsers.",
   "license": "MIT",
   "private": true,
@@ -43,7 +43,7 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "test:e2e": "npm run build && npm run test:e2e:chromium && npm run test:e2e:firefox:context",
-    "test:e2e:chromium": "playwright test e2e/chromium.spec.ts",
+    "test:e2e:chromium": "playwright test e2e/chromium.spec.ts e2e/reader-boundaries.spec.ts e2e/reader-layout.spec.ts",
     "test:e2e:firefox": "node e2e/firefox-installed.mjs",
     "test:e2e:firefox:context": "FIREFOX_SKIP_SHORTCUT=1 node e2e/firefox-installed.mjs",
     "test:e2e:firefox:native": "FIREFOX_HEADED=1 FIREFOX_NATIVE_INPUT=1 FIREFOX_SKIP_CONTEXT=1 node e2e/firefox-installed.mjs",
@@ -58,7 +58,7 @@
     "@wxt-dev/module-react": "^1.2.2",
     "dompurify": "^3.4.14",
     "highlight.js": "^11.12.0",
-    "katex": "^0.16.22",
+    "katex": "^0.18.2",
     "lucide-react": "^0.468.0",
     "markdown-it": "^14.3.1",
     "markdown-it-anchor": "^9.2.0",
@@ -79,7 +79,7 @@
     "@types/react": "^19.1.10",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^5.0.2",
-    "@vitest/coverage-v8": "^3.2.7",
+    "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -90,7 +90,13 @@
     "selenium-webdriver": "^4.48.0",
     "typescript": "^5.9.2",
     "typescript-eslint": "^8.69.0",
-    "vitest": "^3.2.4",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12",
     "wxt": "^0.21.4"
+  },
+  "overrides": {
+    "mermaid": {
+      "katex": "$katex"
+    }
   }
 }

@@ -35,3 +35,8 @@
 .restore-card button { grid-column: 2; width: fit-content; padding: 6px 9px; border: 0; border-radius: var(--radius-sm); color: var(--text-on-accent); background: var(--accent-strong); cursor: pointer; font-size: var(--font-xs); }
 .restore-card button:hover { background: var(--accent-hover); }
 .restore-card button.quiet { margin: -30px 0 0 98px; color: var(--text-secondary); background: transparent; }
+
+.context-heading button.context-close { display: none; }
+.file-filter-empty { padding: 18px 10px; color: var(--text-secondary); font-size: var(--font-ui-size); line-height: 1.5; }
+.file-filter-empty p { margin: 0 0 10px; }
+.file-filter-empty button { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--accent-strong); background: var(--surface-elevated); cursor: pointer; }

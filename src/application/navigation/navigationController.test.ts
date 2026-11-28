@@ -31,9 +31,47 @@ describe('NavigationController', () => {
     const target = workspace('Guide.md');
     const history = fakeHistory({ target, index: 3, maxIndex: 5 });
     const controller = new NavigationController(history.port);
+    controller.start();
 
     expect(controller.current()).toEqual({ current: target, canGoBack: true, canGoForward: true });
     expect(history.port.replace).toHaveBeenCalledWith({ target, index: 3, maxIndex: 5 });
+  });
+
+  it('subscribes only while started and can restart after effect cleanup', () => {
+    const history = fakeHistory();
+    const controller = new NavigationController(history.port);
+    expect(history.port.subscribe).not.toHaveBeenCalled();
+    expect(history.port.replace).not.toHaveBeenCalled();
+
+    const firstListener = vi.fn();
+    controller.start();
+    controller.subscribe(firstListener);
+    expect(history.port.subscribe).toHaveBeenCalledOnce();
+    controller.dispose();
+    history.traverse({ target: workspace('Ignored.md'), index: 1, maxIndex: 1 });
+    expect(firstListener).toHaveBeenCalledOnce();
+
+    const secondListener = vi.fn();
+    controller.subscribe(secondListener);
+    history.traverse({ target: workspace('Restored.md'), index: 1, maxIndex: 1 });
+    expect(history.port.subscribe).toHaveBeenCalledTimes(2);
+    expect(secondListener).toHaveBeenLastCalledWith(
+      { current: workspace('Restored.md'), canGoBack: true, canGoForward: false },
+      'traverse',
+    );
+  });
+
+  it('drops imported references belonging to a truncated forward branch', () => {
+    const first: NavigationTarget = { document: { kind: 'imported', sessionId: 'a' } };
+    const second: NavigationTarget = { document: { kind: 'imported', sessionId: 'b' } };
+    const replacement: NavigationTarget = { document: { kind: 'imported', sessionId: 'c' } };
+    const history = fakeHistory({ target: first, index: 0, maxIndex: 0 });
+    const controller = new NavigationController(history.port);
+    controller.push(second);
+    history.traverse({ target: first, index: 0, maxIndex: 1 });
+    controller.push(replacement);
+
+    expect(controller.importedSessionIds()).toEqual(new Set(['a', 'c']));
   });
 
   it('restores the back and forward range after reload and truncates it on a new push', () => {

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NavigationIntent } from '../../../application/navigation/navigationController';
 import type { NavigationOperationController } from '../../../application/navigation/navigationOperationController';
 import type { RecentResource, RecentResourceInput } from '../../../application/ports/recentResourceRepository';
@@ -8,26 +8,39 @@ import { toReaderError, type ReaderError, type ReaderErrorCode } from '../../../
 
 export function useRecentResources(controller: ReaderController) {
   const [items, setItems] = useState<RecentResource[]>([]);
+  const revision = useRef(0);
+  useEffect(
+    () =>
+      controller.subscribeRecentResources?.((next) => {
+        revision.current += 1;
+        setItems(next);
+      }) ?? (() => {}),
+    [controller],
+  );
 
   const remember = useCallback(
     async (resource: RecentResourceInput, signal?: AbortSignal) => {
+      const started = revision.current;
       const next = await controller.rememberRecentResource(resource);
-      if (!signal?.aborted) setItems(next);
+      if (!signal?.aborted && started === revision.current) setItems(next);
     },
     [controller],
   );
 
   const updateWorkspaceDocument = useCallback(
     async (workspaceId: string, filePath: string, signal?: AbortSignal) => {
+      const started = revision.current;
       const next = await controller.updateRecentWorkspaceDocument(workspaceId, filePath);
-      if (!signal?.aborted) setItems(next);
+      if (!signal?.aborted && started === revision.current) setItems(next);
     },
     [controller],
   );
 
   const remove = useCallback(
     async (id: string) => {
-      setItems(await controller.removeRecentResource(id));
+      const started = revision.current;
+      const next = await controller.removeRecentResource(id);
+      if (started === revision.current) setItems(next);
     },
     [controller],
   );

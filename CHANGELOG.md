@@ -4,6 +4,35 @@ All notable changes to Quire are documented here. This project follows [Semantic
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-11-28
+
+### Added
+
+- Support external HTTP/HTTPS and protocol-relative `<iframe>` embeds in Markdown via privacy-preserving unloaded placeholder cards with click-to-load sandboxed iframes, responsive sizing, external links, and unload controls
+
+### Fixed
+
+- Preserve the active document when a replacement fails or is cancelled; move opening and restoration into the application controller and make development initialization repeatable
+- Serialize recent-history writes across reader tabs, synchronize persisted changes, and ignore stale reading-position callbacks
+- Resolve redirected document links and images from the final URL; cache local image URLs and release obsolete or cancelled resources
+- Keep command results reachable in short windows, close narrow-screen sidebars after selection, retain keyboard input focus, restore modal trigger focus, and select the exact repeated search occurrence
+- Include HTML headings in outlines, handle damaged diagram source safely, and account for CJK reading time
+
+### Changed
+
+- Split document enhancements by concern, lazy-load Mermaid policy/theme/diagram/embed helpers and the Simplified Chinese locale bundle on demand, isolate scroll-progress updates into leaf components, remove unused legacy `ReaderController` wrappers, and consolidate document resource preparation into a single DOM pass
+- Add welcome actions, explicit sidebar controls, filter feedback, accessible state attributes, larger settings labels and accurate font previews
+- Apply a 5 MiB document limit, a notice from 1 MiB and deferred offscreen layout; bound imported history and add installed-reader performance fixtures
+- Refresh current acceptance documentation and intentional stylesheet budgets
+- Verify the current version's archives when historical builds coexist, and keep the Firefox acceptance harness compatible with current geckodriver
+- Activate the declared npm version in CI and include formatting in the shared verification gate
+
+### Security
+
+- Block hidden HTML, CSS, SVG and Mermaid resource requests; preserve diagram source when embedded resources cannot be rendered safely
+- Strip `srcdoc`, unsafe schemes, SVG-nested iframes, and spoofed `data-embed-*` attributes before document insertion; run user-loaded external embeds in a cross-origin sandbox without top-level navigation, modals, or downloads
+- Update vulnerable dependencies and align Mermaid with the patched KaTeX runtime; upgrade the test and coverage tools to Vitest 4
+
 ## [0.0.8] - 2026-09-06
 
 ### Added
@@ -162,7 +191,9 @@ All notable changes to Quire are documented here. This project follows [Semantic
 - First-run guidance, actionable error and permission states, English and Simplified Chinese interfaces
 - Reproducible browser packages, automated tests, community documents, store materials, and release automation
 
-[Unreleased]: https://github.com/hengistchan/quire-markdown-reader/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/hengistchan/quire-markdown-reader/compare/v0.0.9...HEAD
+[0.0.9]: https://github.com/hengistchan/quire-markdown-reader/compare/v0.0.8...v0.0.9
+[0.0.8]: https://github.com/hengistchan/quire-markdown-reader/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/hengistchan/quire-markdown-reader/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/hengistchan/quire-markdown-reader/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/hengistchan/quire-markdown-reader/compare/v0.0.4...v0.0.5

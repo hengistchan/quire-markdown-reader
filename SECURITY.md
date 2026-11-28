@@ -15,7 +15,8 @@ The maintainers should acknowledge a complete report within seven days and coord
 ## Security model
 
 - Markdown input is untrusted and sanitized before insertion into the viewer.
-- Raw HTML is disabled by default.
+- Raw HTML is sanitized before display and can be disabled in reader settings.
+- External `<iframe>` embeds are converted into unloaded placeholders by default; only HTTP/HTTPS URLs are accepted, `srcdoc` and unsafe schemes are stripped, and user-activated embeds run in a sandboxed cross-origin iframe.
 - Mermaid uses strict security mode.
 - Runtime dependencies are bundled with the extension.
 - Local documents are read only after an explicit user action.

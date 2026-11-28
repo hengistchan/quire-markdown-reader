@@ -16,21 +16,27 @@ export function useReadingPosition<T>(
   useEffect(() => {
     if (!documentId) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
     let position = Math.max(0, scrollY);
+    let savedHeading = heading.current;
     const save = () => {
       timer = undefined;
       void persistRef
-        .current(documentId, position, heading.current)
-        .then((value) => onPersistedRef.current(value))
+        .current(documentId, position, savedHeading)
+        .then((value) => {
+          if (active) onPersistedRef.current(value);
+        })
         .catch(() => undefined);
     };
     const schedule = () => {
       position = Math.max(0, scrollY);
+      savedHeading = heading.current;
       if (timer) clearTimeout(timer);
       timer = setTimeout(save, 800);
     };
     addEventListener('scroll', schedule, { passive: true });
     return () => {
+      active = false;
       removeEventListener('scroll', schedule);
       if (timer) clearTimeout(timer);
       save();

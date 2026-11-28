@@ -5,5 +5,6 @@ export type ResolvedAsset =
 
 export interface DocumentResourceResolver {
   resolveAsset(href: string, signal?: AbortSignal): Promise<ResolvedAsset>;
+  retainAssets?(hrefs: readonly string[]): void;
   dispose(): void;
 }

@@ -34,6 +34,7 @@ export type RecentResourceInput = RecentResource extends infer Resource
   : never;
 
 export interface RecentResourceRepository {
+  subscribe?(listener: (items: RecentResource[]) => void): () => void;
   list(): Promise<RecentResource[]>;
   put(resource: RecentResourceInput): Promise<RecentResource[]>;
   remove(id: string): Promise<RecentResource[]>;

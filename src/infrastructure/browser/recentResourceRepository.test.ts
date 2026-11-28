@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  BrowserRecentResourceRepository,
   loadRecentResources,
   MAX_RECENT_RESOURCES,
   rememberRecentResource,
@@ -144,5 +145,74 @@ describe('recent resources repository', () => {
 
     vi.stubGlobal('browser', undefined);
     await expect(loadRecentResources()).resolves.toEqual([]);
+  });
+
+  it('does not lose an internal workspace update when another resource is opened', async () => {
+    installStorage({
+      version: 1,
+      items: [
+        { id: 'workspace:a', title: 'A', kind: 'workspace', workspaceId: 'a', lastFilePath: 'old.md', openedAt: 1 },
+      ],
+    });
+    await Promise.all([
+      updateRecentWorkspaceDocument('a', 'new.md'),
+      rememberRecentResource({ id: 'remote:b', title: 'B', kind: 'remote', url: 'https://example.com/b.md' }),
+    ]);
+    await expect(loadRecentResources()).resolves.toMatchObject([
+      { id: 'remote:b' },
+      { id: 'workspace:a', lastFilePath: 'new.md' },
+    ]);
+  });
+
+  it('reads after an earlier resource write finishes', async () => {
+    let stored: unknown = { version: 1, items: [] };
+    let complete: (() => void) | undefined;
+    const get = vi.fn(async () => ({ 'recent-resources': stored }));
+    const set = vi.fn(async (value: Record<string, unknown>) => {
+      await new Promise<void>((resolve) => {
+        complete = resolve;
+      });
+      stored = value['recent-resources'];
+    });
+    vi.stubGlobal('browser', { storage: { local: { get, set } } });
+    const repository = new BrowserRecentResourceRepository();
+    const writing = repository.put({ id: 'remote:b', title: 'B', kind: 'remote', url: 'https://example.com/b.md' });
+    await vi.waitFor(() => expect(set).toHaveBeenCalledOnce());
+    const reading = repository.list();
+    await Promise.resolve();
+    expect(get).toHaveBeenCalledOnce();
+    complete?.();
+
+    await writing;
+    await expect(reading).resolves.toMatchObject([{ id: 'remote:b' }]);
+  });
+
+  it('publishes normalized resource updates and ignores callbacks after unsubscribe', () => {
+    type Changed = (changes: Record<string, { newValue?: unknown }>, area: string) => void;
+    let changed: Changed | undefined;
+    const addListener = vi.fn((listener: Changed) => {
+      changed = listener;
+    });
+    const removeListener = vi.fn();
+    vi.stubGlobal('browser', { storage: { onChanged: { addListener, removeListener } } });
+    const listener = vi.fn();
+    const unsubscribe = new BrowserRecentResourceRepository().subscribe(listener);
+    const item = { id: 'remote:a', title: 'A', kind: 'remote', url: 'https://example.com/a.md', openedAt: 1 };
+    const update = {
+      'recent-resources': {
+        newValue: { version: 1, items: [item, { ...item, title: 'Stale A', openedAt: 0 }, 'invalid'] },
+      },
+    };
+    changed?.(update, 'sync');
+    changed?.({ unrelated: { newValue: 'value' } }, 'local');
+    expect(listener).not.toHaveBeenCalled();
+    changed?.(update, 'local');
+    expect(listener).toHaveBeenLastCalledWith([item]);
+    changed?.({ 'recent-resources': {} }, 'local');
+    expect(listener).toHaveBeenLastCalledWith([]);
+    unsubscribe();
+    changed?.(update, 'local');
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(removeListener).toHaveBeenCalledWith(addListener.mock.calls[0]?.[0]);
   });
 });

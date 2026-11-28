@@ -1,4 +1,5 @@
 import type { RecentItem, RecentItemInput, RecentRepository } from '../../application/ports/recentRepository';
+import { withStorageWriteLock } from './storageWriteLock';
 
 export type { RecentItem, RecentItemInput } from '../../application/ports/recentRepository';
 
@@ -20,7 +21,8 @@ function normalizeItem(value: unknown): RecentItem | undefined {
     !isRecord(value) ||
     typeof value.id !== 'string' ||
     typeof value.title !== 'string' ||
-    typeof value.openedAt !== 'number'
+    typeof value.openedAt !== 'number' ||
+    !Number.isFinite(value.openedAt)
   )
     return undefined;
   const base = { id: value.id, title: value.title, openedAt: value.openedAt };
@@ -54,7 +56,7 @@ function normalizeItems(value: unknown): RecentItem[] {
     .slice(0, MAX_RECENT);
 }
 
-export async function loadRecentItems(): Promise<RecentItem[]> {
+async function readRecentItems(): Promise<RecentItem[]> {
   if (typeof browser === 'undefined' || !browser.storage) return [];
   let raw: unknown;
   try {
@@ -77,37 +79,56 @@ export async function loadRecentItems(): Promise<RecentItem[]> {
   return migrated;
 }
 
-export async function rememberRecentItem(item: RecentItemInput): Promise<RecentItem[]> {
-  const current = await loadRecentItems();
-  const previous = current.find((entry) => entry.id === item.id);
-  const next = [
-    { ...previous, ...item, openedAt: Date.now() } as RecentItem,
-    ...current.filter((entry) => entry.id !== item.id),
-  ].slice(0, MAX_RECENT);
-  if (typeof browser !== 'undefined' && browser.storage) {
-    await browser.storage.local.set({
-      [STORAGE_KEY]: { version: SCHEMA_VERSION, items: next } satisfies PersistedRecentItems,
-    });
-  }
-  return next;
+export function loadRecentItems(): Promise<RecentItem[]> {
+  return withStorageWriteLock(STORAGE_KEY, readRecentItems);
 }
 
-export async function updateRecentPosition(
-  id: string,
-  scrollPosition: number,
-  headingId?: string,
-): Promise<RecentItem[]> {
-  const current = await loadRecentItems();
-  const next = current.map((item) => (item.id === id ? { ...item, scrollPosition, headingId } : item));
-  if (typeof browser !== 'undefined' && browser.storage) {
-    await browser.storage.local.set({
-      [STORAGE_KEY]: { version: SCHEMA_VERSION, items: next } satisfies PersistedRecentItems,
-    });
-  }
-  return next;
+export function rememberRecentItem(item: RecentItemInput): Promise<RecentItem[]> {
+  return withStorageWriteLock(STORAGE_KEY, async () => {
+    const current = await readRecentItems();
+    const previous = current.find((entry) => entry.id === item.id);
+    const next = [
+      { ...previous, ...item, openedAt: Date.now() } as RecentItem,
+      ...current.filter((entry) => entry.id !== item.id),
+    ].slice(0, MAX_RECENT);
+    if (typeof browser !== 'undefined' && browser.storage) {
+      await browser.storage.local.set({
+        [STORAGE_KEY]: { version: SCHEMA_VERSION, items: next } satisfies PersistedRecentItems,
+      });
+    }
+    return next;
+  });
+}
+
+export function updateRecentPosition(id: string, scrollPosition: number, headingId?: string): Promise<RecentItem[]> {
+  return withStorageWriteLock(STORAGE_KEY, async () => {
+    const current = await readRecentItems();
+    const next = current.map((item) => (item.id === id ? { ...item, scrollPosition, headingId } : item));
+    if (typeof browser !== 'undefined' && browser.storage) {
+      await browser.storage.local.set({
+        [STORAGE_KEY]: { version: SCHEMA_VERSION, items: next } satisfies PersistedRecentItems,
+      });
+    }
+    return next;
+  });
 }
 
 export class BrowserRecentRepository implements RecentRepository {
+  subscribe(listener: (items: RecentItem[]) => void): () => void {
+    if (typeof browser === 'undefined' || !browser.storage?.onChanged) return () => {};
+    let active = true;
+    const changed = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      if (!active || area !== 'local' || !(STORAGE_KEY in changes)) return;
+      const raw = changes[STORAGE_KEY]?.newValue;
+      listener(isRecord(raw) && raw.version === SCHEMA_VERSION ? normalizeItems(raw.items) : []);
+    };
+    browser.storage.onChanged.addListener(changed);
+    return () => {
+      active = false;
+      browser.storage.onChanged.removeListener(changed);
+    };
+  }
+
   list(): Promise<RecentItem[]> {
     return loadRecentItems();
   }

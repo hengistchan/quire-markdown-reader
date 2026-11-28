@@ -42,6 +42,7 @@ export interface DocumentSource {
   refresh(previous: DocumentSnapshot, signal?: AbortSignal): Promise<DocumentRefreshResult>;
   resolveAsset(href: string, signal?: AbortSignal): Promise<ResolvedAsset>;
   resolveLink(href: string): LinkResolution;
+  retainAssets?(hrefs: readonly string[]): void;
   dispose(): void;
 }
 

@@ -12,42 +12,56 @@ export function normalizeRecentRemoteUrl(value: string): string {
  */
 export class RecentResourceService {
   private snapshot: RecentResource[] = [];
+  private revision = 0;
+  private pending: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly repository: RecentResourceRepository) {}
 
-  async list(): Promise<RecentResource[]> {
-    try {
-      this.snapshot = await this.repository.list();
-    } catch {
-      // Recent Resources are an optional convenience.
-    }
-    return this.snapshot;
+  subscribe(listener: (items: RecentResource[]) => void): () => void {
+    let active = true;
+    const unsubscribe = this.repository.subscribe?.((items) => {
+      if (!active) return;
+      this.revision += 1;
+      this.snapshot = items;
+      listener(items);
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }
 
-  async remember(resource: RecentResourceInput): Promise<RecentResource[]> {
-    try {
-      this.snapshot = await this.repository.put(resource);
-    } catch {
-      // The primary Open flow has already succeeded.
-    }
-    return this.snapshot;
+  private run(operation: () => Promise<RecentResource[]>): Promise<RecentResource[]> {
+    // A delayed read must not overwrite a later successful mutation, including
+    // repositories that do not emit storage events. Events from another tab
+    // remain authoritative while an operation is in flight.
+    const next = this.pending.then(async () => {
+      const started = this.revision;
+      try {
+        const items = await operation();
+        if (started === this.revision) this.snapshot = items;
+      } catch {
+        // Optional persistence failures preserve the last good snapshot.
+      }
+      return this.snapshot;
+    });
+    this.pending = next;
+    return next;
   }
 
-  async remove(id: string): Promise<RecentResource[]> {
-    try {
-      this.snapshot = await this.repository.remove(id);
-    } catch {
-      // Removing a convenience entry must not affect the active document.
-    }
-    return this.snapshot;
+  list(): Promise<RecentResource[]> {
+    return this.run(() => this.repository.list());
   }
 
-  async updateWorkspaceDocument(workspaceId: string, filePath: string): Promise<RecentResource[]> {
-    try {
-      this.snapshot = await this.repository.updateWorkspaceDocument(workspaceId, filePath);
-    } catch {
-      // Workspace navigation remains successful even if metadata cannot persist.
-    }
-    return this.snapshot;
+  remember(resource: RecentResourceInput): Promise<RecentResource[]> {
+    return this.run(() => this.repository.put(resource));
+  }
+
+  remove(id: string): Promise<RecentResource[]> {
+    return this.run(() => this.repository.remove(id));
+  }
+
+  updateWorkspaceDocument(workspaceId: string, filePath: string): Promise<RecentResource[]> {
+    return this.run(() => this.repository.updateWorkspaceDocument(workspaceId, filePath));
   }
 }

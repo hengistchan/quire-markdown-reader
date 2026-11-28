@@ -67,6 +67,30 @@ body > .mermaidTooltip:empty { display: none !important; }
 .diagram-lightbox .diagram-toolbar { position: static; margin: 10px 10px 0; align-self: flex-end; }
 .diagram-lightbox .mermaid { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; margin: 0; padding: 0 1.5em 1.5em; overflow: auto; }
 .diagram-lightbox .mermaid svg { max-width: none; transform-origin: center; }
+.markdown-body .embed-shell { margin: 1.75em 0; max-width: 100%; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); box-shadow: var(--shadow-sm); font-family: var(--font-ui); }
+.markdown-body .embed-placeholder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 22px; }
+.markdown-body .embed-meta { min-width: 0; flex: 1 1 240px; }
+.markdown-body .embed-origin { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font: 600 var(--font-sm)/1.4 var(--font-mono); }
+.markdown-body .embed-title { display: block; margin-top: 4px; color: var(--text-strong); font-size: var(--font-lg); font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.markdown-body .embed-note { margin: 6px 0 0; color: var(--text-secondary); font-size: var(--font-ui-size); line-height: 1.5; }
+.markdown-body .embed-actions, .markdown-body .embed-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.markdown-body .embed-load, .markdown-body .embed-unload, .markdown-body .embed-link { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 12px; border-radius: var(--radius-sm); font: 600 var(--font-ui-size)/1 var(--font-ui); text-decoration: none; cursor: pointer; transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
+.markdown-body .embed-load { border: 1px solid var(--accent); color: var(--text-on-accent); background: var(--accent); }
+.markdown-body .embed-load:hover { border-color: var(--accent-hover); background: var(--accent-hover); }
+.markdown-body .embed-unload { border: 1px solid var(--border); color: var(--text-primary); background: var(--surface-elevated); }
+.markdown-body .embed-unload:hover { border-color: var(--border-strong); background: var(--hover); }
+.markdown-body .embed-link { border: 1px solid var(--border); color: var(--text-primary); background: var(--surface-elevated); }
+.markdown-body .embed-link:hover { border-color: var(--border-strong); color: var(--text-strong); background: var(--hover); }
+.markdown-body .embed-load:focus-visible, .markdown-body .embed-unload:focus-visible, .markdown-body .embed-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.markdown-body .embed-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); background: var(--surface-elevated); }
+.markdown-body .embed-bar-info { display: flex; min-width: 0; flex: 1 1 180px; align-items: baseline; gap: 8px; }
+.markdown-body .embed-bar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-ui-size); }
+.markdown-body .embed-bar .embed-link, .markdown-body .embed-bar .embed-unload { min-height: 26px; padding: 0 9px; font-size: var(--font-sm); }
+.markdown-body .embed-frame { display: block; width: 100%; max-width: 100%; border: 0; background: var(--surface-document); aspect-ratio: 16 / 9; min-height: 200px; max-height: min(80vh, 720px); }
+.markdown-body .embed-frame[data-embed-sized='height'] { aspect-ratio: auto; max-height: none; }
+
 .markdown-body .katex-display { overflow-x: auto; overflow-y: hidden; padding: .5em 0; }
 .document-footer { display: flex; align-items: center; gap: 14px; width: min(100%, var(--reader-width)); margin: 72px auto 0; color: var(--text-tertiary); font-size: var(--font-xs); font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
 .document-footer i { flex: 1; height: 1px; background: var(--border-soft); }
+
+.markdown-body.large-document > :is(p, ul, ol, pre, table, blockquote, div):not([data-embed-state='loaded']):not(:has(h1, h2, h3, h4, h5, h6, [id])) { content-visibility: auto; contain-intrinsic-size: auto 120px; }

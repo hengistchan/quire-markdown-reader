@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib';
 import { basename, resolve } from 'node:path';
 
 const output = resolve('.output/chrome-mv3');
+const { version } = JSON.parse(await readFile(resolve('package.json'), 'utf8'));
 const html = await readFile(resolve(output, 'viewer.html'), 'utf8');
 const paths = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]).filter(Boolean);
 
@@ -11,7 +12,8 @@ const initialBaselines = {
   'react-vendor': 60_299,
   'markdown-vendor': 63_964,
   'icons-vendor': 2_001,
-  'viewer-css': 7_500,
+  // 2026-10 audit: responsive overlays, readable settings, welcome actions and large-document layout.
+  'viewer-css': 8_890,
 };
 
 const lazyBaselines = {
@@ -82,12 +84,8 @@ for (const directory of ['chunks', 'assets']) {
 await verifyGzipBudgets(lazyBaselines, lazyCandidates);
 
 const zipBaselines = { chrome: 2_151_481, firefox: 2_151_547 };
-const outputFiles = await readdir(resolve('.output'));
 for (const [browserName, baseline] of Object.entries(zipBaselines)) {
-  const filename = outputFiles.find(
-    (name) => name.startsWith('quire-markdown-reader-') && name.endsWith(`-${browserName}.zip`),
-  );
-  const file = filename ? resolve('.output', filename) : '';
+  const file = resolve('.output', `quire-markdown-reader-${version}-${browserName}.zip`);
   try {
     const bytes = (await stat(file)).size;
     const limit = Math.ceil(baseline * 1.1);

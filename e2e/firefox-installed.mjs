@@ -16,7 +16,8 @@ const options = new firefox.Options()
   .setPreference('browser.startup.homepage_override.mstone', 'ignore');
 if (process.env.FIREFOX_BINARY) options.setBinary(process.env.FIREFOX_BINARY);
 if (!process.env.FIREFOX_HEADED) options.addArguments('-headless');
-if (process.env.FIREFOX_WEBDRIVER_URL) options.addArguments('-remote-allow-system-access');
+// Privileged browser UI access is enabled on geckodriver with --allow-system-access.
+// Current Firefox/geckodriver rejects that switch when passed through capabilities.
 
 let builder = new Builder().forBrowser('firefox').setFirefoxOptions(options);
 if (process.env.FIREFOX_WEBDRIVER_URL) builder = builder.usingServer(process.env.FIREFOX_WEBDRIVER_URL);

@@ -1,5 +1,6 @@
 import type { WorkspaceFile, WorkspaceSnapshot, WorkspaceTreeNode } from '../shared/types';
 import { WorkspaceScanError } from '../shared/errors/workspaceScanError';
+import { assertDocumentSize } from '../shared/documentLimits';
 export { WorkspaceScanError } from '../shared/errors/workspaceScanError';
 export type { WorkspaceScanLimit } from '../shared/errors/workspaceScanError';
 
@@ -199,13 +200,14 @@ export function createTransientDirectoryHandle(selectedFiles: Iterable<File>): F
 }
 
 export async function readWorkspaceFile(file: WorkspaceFile): Promise<string> {
-  return (await file.handle.getFile()).text();
+  return (await readWorkspaceFileSnapshot(file)).markdown;
 }
 
 export async function readWorkspaceFileSnapshot(
   file: WorkspaceFile,
 ): Promise<{ markdown: string; lastModified: number; size: number }> {
   const snapshot = await file.handle.getFile();
+  assertDocumentSize(snapshot.size);
   return { markdown: await snapshot.text(), lastModified: snapshot.lastModified, size: snapshot.size };
 }
 

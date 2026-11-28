@@ -9,6 +9,7 @@ import type { ResolvedAsset } from '../../application/documents/documentResource
 import { isReadLocalMarkdownAssetResponse, READ_LOCAL_MARKDOWN_ASSET } from '../../core/localMarkdown';
 import { isMarkdownLink, isRelativeUrl, isRemoteUrl, linkFragment } from '../../core/paths';
 import type { ImportedDocument } from '../../shared/types';
+import { assertDocumentTextSize } from '../../shared/documentLimits';
 
 type RuntimeMessenger = Pick<typeof browser.runtime, 'sendMessage'>;
 
@@ -30,6 +31,7 @@ export class ImportedDocumentSource implements DocumentSource {
 
   async load(signal?: AbortSignal): Promise<DocumentSnapshot> {
     if (signal?.aborted) throw signal.reason ?? new DOMException('The document load was cancelled.', 'AbortError');
+    assertDocumentTextSize(this.document.markdown);
     return {
       identity: this.identity,
       title: this.document.title,

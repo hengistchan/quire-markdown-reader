@@ -7,6 +7,7 @@ Quire is an open-source, read-only Markdown reader and local document workspace 
 - Open `.md` and `.markdown` files with automatic refresh where file handles are supported
 - Preview `.mdx` safely as ordinary Markdown; JSX, imports, and expressions are shown as text and never executed
 - Render raw HTML through a sanitizer by default, with an explicit setting to disable it
+- Convert external HTTP/HTTPS `<iframe>` embeds into unloaded placeholder cards by default and mount them in a cross-origin sandbox only when clicked
 - Block remote images by default and load them only after the reader setting explicitly allows them
 - Preview a local Markdown absolute path entered as a `file://` URL without changing the address bar
 - Connect a local folder, browse its nested tree, and restore it after a browser restart
@@ -21,6 +22,8 @@ Quire is an open-source, read-only Markdown reader and local document workspace 
 - Use the interface in English or Simplified Chinese
 
 Local folder access uses the File System Access API. Browsers without that API keep the single-file workflow available.
+
+Documents are limited to 5 MiB (5,242,880 bytes) across local files, imports and remote URLs. A notice appears from 1 MiB, and large documents defer offscreen layout. Mermaid image shapes and resource-loading diagram styles are unsupported; ordinary diagrams and mathematical labels remain available.
 
 ## Browser support
 
@@ -69,7 +72,7 @@ npm run test:visual
 npm run test:e2e:firefox:context
 ```
 
-The native Firefox shortcut gate runs in a Linux display session with `xvfb-run -a npm run test:e2e:firefox:native`. See the [v0.0.7 acceptance matrix](docs/acceptance-v0.0.7.md) for the current iteration boundary; earlier matrices remain as historical evidence.
+The native Firefox shortcut gate runs in a Linux display session with `xvfb-run -a npm run test:e2e:firefox:native`. See the [v0.0.9 acceptance record](docs/acceptance-v0.0.9.md) for the current release gates and publication status, and the [project-audit acceptance record](docs/acceptance-project-audit.md) for detailed fixes, performance measurements and limits. Earlier versioned acceptance matrices remain as historical release evidence.
 
 ## Permissions and privacy
 

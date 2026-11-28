@@ -3,6 +3,7 @@ import type {
   RecentResourceInput,
   RecentResourceRepository,
 } from '../../application/ports/recentResourceRepository';
+import { withStorageWriteLock } from './storageWriteLock';
 
 export type { RecentResource, RecentResourceInput } from '../../application/ports/recentResourceRepository';
 
@@ -84,40 +85,61 @@ export async function loadRecentResources(): Promise<RecentResource[]> {
   }
 }
 
-export async function rememberRecentResource(resource: RecentResourceInput): Promise<RecentResource[]> {
-  const current = await loadRecentResources();
-  const previous = current.find((entry) => entry.id === resource.id);
-  const next = [
-    { ...previous, ...resource, openedAt: Date.now() } as RecentResource,
-    ...current.filter((entry) => entry.id !== resource.id),
-  ].slice(0, MAX_RECENT_RESOURCES);
-  await persist(next);
-  return next;
-}
-
-export async function removeRecentResource(id: string): Promise<RecentResource[]> {
-  const current = await loadRecentResources();
-  const next = current.filter((resource) => resource.id !== id);
-  if (next.length !== current.length) await persist(next);
-  return next;
-}
-
-export async function updateRecentWorkspaceDocument(workspaceId: string, filePath: string): Promise<RecentResource[]> {
-  const current = await loadRecentResources();
-  let changed = false;
-  const next = current.map((resource) => {
-    if (resource.kind !== 'workspace' || resource.workspaceId !== workspaceId || resource.lastFilePath === filePath)
-      return resource;
-    changed = true;
-    return { ...resource, lastFilePath: filePath };
+export function rememberRecentResource(resource: RecentResourceInput): Promise<RecentResource[]> {
+  return withStorageWriteLock(STORAGE_KEY, async () => {
+    const current = await loadRecentResources();
+    const previous = current.find((entry) => entry.id === resource.id);
+    const next = [
+      { ...previous, ...resource, openedAt: Date.now() } as RecentResource,
+      ...current.filter((entry) => entry.id !== resource.id),
+    ].slice(0, MAX_RECENT_RESOURCES);
+    await persist(next);
+    return next;
   });
-  if (changed) await persist(next);
-  return next;
+}
+
+export function removeRecentResource(id: string): Promise<RecentResource[]> {
+  return withStorageWriteLock(STORAGE_KEY, async () => {
+    const current = await loadRecentResources();
+    const next = current.filter((resource) => resource.id !== id);
+    if (next.length !== current.length) await persist(next);
+    return next;
+  });
+}
+
+export function updateRecentWorkspaceDocument(workspaceId: string, filePath: string): Promise<RecentResource[]> {
+  return withStorageWriteLock(STORAGE_KEY, async () => {
+    const current = await loadRecentResources();
+    let changed = false;
+    const next = current.map((resource) => {
+      if (resource.kind !== 'workspace' || resource.workspaceId !== workspaceId || resource.lastFilePath === filePath)
+        return resource;
+      changed = true;
+      return { ...resource, lastFilePath: filePath };
+    });
+    if (changed) await persist(next);
+    return next;
+  });
 }
 
 export class BrowserRecentResourceRepository implements RecentResourceRepository {
+  subscribe(listener: (items: RecentResource[]) => void): () => void {
+    if (typeof browser === 'undefined' || !browser.storage?.onChanged) return () => {};
+    let active = true;
+    const changed = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      if (!active || area !== 'local' || !(STORAGE_KEY in changes)) return;
+      const raw = changes[STORAGE_KEY]?.newValue;
+      listener(isRecord(raw) && raw.version === SCHEMA_VERSION ? normalizeResources(raw.items) : []);
+    };
+    browser.storage.onChanged.addListener(changed);
+    return () => {
+      active = false;
+      browser.storage.onChanged.removeListener(changed);
+    };
+  }
+
   list(): Promise<RecentResource[]> {
-    return loadRecentResources();
+    return withStorageWriteLock(STORAGE_KEY, loadRecentResources);
   }
 
   put(resource: RecentResourceInput): Promise<RecentResource[]> {

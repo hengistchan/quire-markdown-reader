@@ -85,6 +85,7 @@ export function useNavigationRestoration(options: NavigationRestorationOptions) 
 
   const showFailure = useCallback(
     (failure: ReaderError, restore?: RestorableNavigation) => {
+      options.controller.closeDocument();
       options.showError(failure);
       setRestorable(restore);
       options.replaceSession(createUnavailableSession(options.t('unavailableDocument')));
@@ -103,6 +104,7 @@ export function useNavigationRestoration(options: NavigationRestorationOptions) 
       options.setRestorableWorkspace(undefined);
       setRestorable(undefined);
       if (!target) {
+        options.controller.closeDocument();
         options.replaceSession(createWelcomeSession(options.t('welcomeDocumentTitle'), options.t('welcomeDocument')));
         options.showError(undefined);
         options.setSidebarMode(null);
@@ -112,32 +114,22 @@ export function useNavigationRestoration(options: NavigationRestorationOptions) 
       }
 
       try {
-        if (target.document.kind === 'workspace-file') {
-          const workspaceTarget = target.document;
-          if (options.workspace?.id === workspaceTarget.workspaceId) {
-            const file = options.workspace.files.find((candidate) => candidate.path === workspaceTarget.filePath);
-            if (file) {
-              await options.openWorkspaceFile(file, options.workspace, target.fragment, 'traverse', signal);
-              return;
-            }
-          }
-          const stored = await options.controller.getWorkspace(workspaceTarget.workspaceId);
-          if (signal.aborted) return;
-          if (!stored) {
-            showFailure({ code: 'workspace-read-failed', retryable: true });
-            return;
-          }
-          const permission = await options.controller.queryRead(stored.handle);
-          if (signal.aborted) return;
-          if (permission !== 'granted') {
-            options.setRestorableWorkspace(stored);
-            showFailure({ code: 'permission-required', retryable: true }, { target, kind: 'workspace' });
-            return;
-          }
+        const resolution = await options.controller.resolveNavigation(target, options.workspace, signal);
+        if (signal.aborted) return;
+        if (resolution.kind === 'unavailable') {
+          showFailure({ code: resolution.code, retryable: resolution.code !== 'imported-unavailable' });
+          return;
+        }
+        if (resolution.kind === 'permission-required') {
+          if (resolution.workspace) options.setRestorableWorkspace(resolution.workspace);
+          showFailure({ code: 'permission-required', retryable: true }, { target, kind: resolution.restoreKind });
+          return;
+        }
+        if (resolution.kind === 'workspace') {
           await options.activateWorkspace(
-            stored.handle,
-            workspaceTarget.filePath,
-            stored.id,
+            resolution.record.handle,
+            resolution.filePath,
+            resolution.record.id,
             'traverse',
             false,
             target.fragment,
@@ -145,41 +137,16 @@ export function useNavigationRestoration(options: NavigationRestorationOptions) 
           );
           return;
         }
-
-        if (target.document.kind === 'local-file') {
-          const stored = await options.controller.getFile(target.document.fileId);
-          if (signal.aborted) return;
-          if (!stored) {
-            showFailure({ code: 'file-read-failed', retryable: true });
-            return;
-          }
-          const permission = await options.controller.queryRead(stored.handle);
-          if (signal.aborted) return;
-          if (permission !== 'granted') {
-            showFailure({ code: 'permission-required', retryable: true }, { target, kind: 'local-file' });
-            return;
-          }
-          await options.openLocalHandle(stored.handle, stored.id, target.fragment, 'traverse', signal);
-          return;
+        const request = resolution.request;
+        if (request.kind === 'workspace-file') {
+          await options.openWorkspaceFile(request.file, request.workspace, target.fragment, 'traverse', signal);
+        } else if (request.kind === 'local-file') {
+          await options.openLocalHandle(request.handle, request.fileId, target.fragment, 'traverse', signal);
+        } else if (request.kind === 'remote') {
+          await options.openRemote(request.url, false, 'traverse', target.fragment, signal, false);
+        } else {
+          await options.openImported(request.document, target.fragment, 'traverse', request.sessionId, signal);
         }
-
-        if (target.document.kind === 'remote') {
-          const hasPermission = await options.controller.hasRemoteOrigin(target.document.url);
-          if (signal.aborted) return;
-          if (!hasPermission) {
-            showFailure({ code: 'permission-required', retryable: true }, { target, kind: 'remote' });
-            return;
-          }
-          await options.openRemote(target.document.url, false, 'traverse', target.fragment, signal, false);
-          return;
-        }
-
-        const imported = options.controller.getImported(target.document.sessionId);
-        if (!imported) {
-          showFailure({ code: 'imported-unavailable', retryable: false });
-          return;
-        }
-        await options.openImported(imported, target.fragment, 'traverse', target.document.sessionId, signal);
       } catch (caught) {
         if (signal.aborted) return;
         showFailure(toReaderError(caught, failureCode(target)), restorableTarget(target));

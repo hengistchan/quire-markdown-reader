@@ -21,7 +21,15 @@ export function SettingsDrawer({
 }) {
   const modalRef = useModalFocus<HTMLDivElement>(onClose);
   return (
-    <div ref={modalRef} className="drawer-backdrop" tabIndex={-1} onMouseDown={onClose}>
+    <div
+      ref={modalRef}
+      className="drawer-backdrop"
+      tabIndex={-1}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
       <aside
         className="settings-drawer"
         role="dialog"
@@ -41,12 +49,13 @@ export function SettingsDrawer({
         </div>
         <section>
           <label className="section-label">{t('appearance')}</label>
-          <strong className="control-label">{t('system')}</strong>
-          <div className="segmented">
+          <strong className="control-label">{t('theme')}</strong>
+          <div className="segmented" role="group" aria-label={t('theme')}>
             {(['light', 'dark', 'system'] as const).map((theme) => (
               <button
                 key={theme}
                 className={settings.theme === theme ? 'active' : ''}
+                aria-pressed={settings.theme === theme}
                 onClick={() => onChange({ theme })}
               >
                 {theme === 'light' ? <Sun /> : theme === 'dark' ? <Moon /> : <span className="system-icon" />}{' '}
@@ -54,20 +63,26 @@ export function SettingsDrawer({
               </button>
             ))}
           </div>
-          <div className="font-choice">
+          <div className="font-choice" role="group" aria-label={t('readingFont')}>
             <button
               className={settings.fontFamily === 'serif' ? 'active' : ''}
+              aria-pressed={settings.fontFamily === 'serif'}
               onClick={() => onChange({ fontFamily: 'serif' })}
             >
               <strong>{t('serif')}</strong>
-              <span>Aa</span>
+              <span className="font-preview-serif" aria-hidden="true">
+                Aa
+              </span>
             </button>
             <button
               className={settings.fontFamily === 'sans' ? 'active' : ''}
+              aria-pressed={settings.fontFamily === 'sans'}
               onClick={() => onChange({ fontFamily: 'sans' })}
             >
               <strong>{t('sans')}</strong>
-              <span>Aa</span>
+              <span className="font-preview-sans" aria-hidden="true">
+                Aa
+              </span>
             </button>
           </div>
           <RangeSetting

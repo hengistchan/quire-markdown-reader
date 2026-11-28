@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadRecentItems, rememberRecentItem, updateRecentPosition } from './recentRepository';
+import { BrowserRecentRepository, loadRecentItems, rememberRecentItem, updateRecentPosition } from './recentRepository';
 
 describe('recent documents', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -111,5 +111,59 @@ describe('recent documents', () => {
     await expect(loadRecentItems()).resolves.toEqual([]);
     vi.stubGlobal('browser', undefined);
     await expect(loadRecentItems()).resolves.toEqual([]);
+  });
+
+  it('keeps a new document and the old reading position when writes overlap', async () => {
+    let stored: unknown = {
+      version: 2,
+      items: [
+        { id: 'a', title: 'A', kind: 'remote', url: 'https://example.com/a.md', openedAt: 1, scrollPosition: 10 },
+      ],
+    };
+    vi.stubGlobal('browser', {
+      storage: {
+        local: {
+          get: vi.fn(async () => ({ 'recent-documents': structuredClone(stored) })),
+          set: vi.fn(async (value: Record<string, unknown>) => {
+            stored = value['recent-documents'];
+          }),
+        },
+      },
+    });
+    await Promise.all([
+      updateRecentPosition('a', 480, 'saved-heading'),
+      rememberRecentItem({ id: 'b', title: 'B', kind: 'remote', url: 'https://example.com/b.md' }),
+    ]);
+    await expect(loadRecentItems()).resolves.toMatchObject([
+      { id: 'b' },
+      { id: 'a', scrollPosition: 480, headingId: 'saved-heading' },
+    ]);
+  });
+
+  it('publishes normalized local storage updates and stops after unsubscribe', () => {
+    type Changed = (changes: Record<string, { newValue?: unknown }>, area: string) => void;
+    let changed: Changed | undefined;
+    const addListener = vi.fn((listener: Changed) => {
+      changed = listener;
+    });
+    const removeListener = vi.fn();
+    vi.stubGlobal('browser', { storage: { onChanged: { addListener, removeListener } } });
+    const listener = vi.fn();
+    const unsubscribe = new BrowserRecentRepository().subscribe(listener);
+    const item = { id: 'remote:a', title: 'A', kind: 'remote', url: 'https://example.com/a.md', openedAt: 1 };
+    const update = {
+      'recent-documents': { newValue: { version: 2, items: [item, { ...item, openedAt: NaN }, 'invalid'] } },
+    };
+    changed?.(update, 'sync');
+    changed?.({ unrelated: { newValue: 'value' } }, 'local');
+    expect(listener).not.toHaveBeenCalled();
+    changed?.(update, 'local');
+    expect(listener).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'remote:a', openedAt: 1 })]);
+    changed?.({ 'recent-documents': {} }, 'local');
+    expect(listener).toHaveBeenLastCalledWith([]);
+    unsubscribe();
+    changed?.(update, 'local');
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(removeListener).toHaveBeenCalledWith(addListener.mock.calls[0]?.[0]);
   });
 });

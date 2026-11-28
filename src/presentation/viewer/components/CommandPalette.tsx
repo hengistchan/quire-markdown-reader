@@ -1,4 +1,5 @@
 import { File, FilePlus2, Folder, FolderOpen, Globe2, ListTree, Moon, Search, Settings2, Sun } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { isRemoteUrl } from '../../../core/paths';
 import type { ShortcutLabels } from '../../../core/shortcuts';
 import type { RecentResource } from '../../../application/ports/recentResourceRepository';
@@ -57,6 +58,9 @@ export function CommandPalette({
   onWorkspaceFile,
 }: CommandPaletteProps) {
   const modalRef = useModalFocus<HTMLDivElement>(onClose);
+  const resultsId = useId();
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const [selection, setSelection] = useState({ query, index: 0 });
   const needle = query.trim().toLowerCase();
   const actions = (
     mode === 'recent'
@@ -142,47 +146,87 @@ export function CommandPalette({
   const visibleMatches = mode === 'recent' ? [] : matches;
   const visibleWorkspaceMatches = mode === 'recent' ? [] : workspaceMatches;
   const typedRemoteUrl = mode !== 'recent' && isRemoteUrl(query.trim());
-  const hasResults =
-    actions.length || visibleRecent.length || visibleMatches.length || visibleWorkspaceMatches.length || typedRemoteUrl;
-  const navigateRows = (event: React.KeyboardEvent<HTMLElement>) => {
+  const rowKeys = [
+    ...(typedRemoteUrl ? ['typed-url'] : []),
+    ...visibleRecent.map((item) => `recent:${item.id}`),
+    ...visibleWorkspaceMatches.map((file) => `workspace:${file.id}`),
+    ...actions.map((action) => `action:${action.key}`),
+    ...visibleMatches.map((match) => `match:${match.id}`),
+  ];
+  const hasResults = rowKeys.length > 0;
+  const selectedIndex = Math.min(selection.query === query ? selection.index : 0, rowKeys.length - 1);
+  const rowSignature = rowKeys.join('|');
+  useEffect(() => {
+    resultsRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedIndex, rowSignature]);
+  const optionProps = (key: string, className = '') => {
+    const index = rowKeys.indexOf(key);
+    return {
+      id: `${resultsId}-option-${index}`,
+      role: 'option' as const,
+      tabIndex: -1,
+      'aria-selected': index === selectedIndex,
+      className: `command-row ${className} ${index === selectedIndex ? 'active' : ''}`,
+      onMouseEnter: () => setSelection({ query, index }),
+      onMouseDown: (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault(),
+    };
+  };
+  const navigateRows = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
-    const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('.command-row')];
-    const active = rows.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === 'Enter' && active < 0) {
+    if (!hasResults) return;
+    if (event.key === 'Enter') {
       event.preventDefault();
-      rows[0]?.click();
+      resultsRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.click();
       return;
     }
-    if (event.key === 'Enter') return;
     event.preventDefault();
-    const next = event.key === 'ArrowDown' ? (active + 1) % rows.length : active <= 0 ? rows.length - 1 : active - 1;
-    rows[next]?.focus();
+    const index =
+      event.key === 'ArrowDown'
+        ? (selectedIndex + 1) % rowKeys.length
+        : selectedIndex <= 0
+          ? rowKeys.length - 1
+          : selectedIndex - 1;
+    setSelection({ query, index });
   };
   return (
-    <div ref={modalRef} className="command-backdrop" tabIndex={-1} onMouseDown={onClose}>
+    <div
+      ref={modalRef}
+      className="command-backdrop"
+      tabIndex={-1}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
       <section
         className="command-palette"
         role="dialog"
         aria-modal="true"
         aria-label={t('commandCenter')}
-        onKeyDown={navigateRows}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="command-input">
           <Search />
           <input
-            autoFocus
+            role="combobox"
+            aria-label={mode === 'recent' ? t('searchRecentlyOpened') : t('commandCenter')}
+            aria-autocomplete="list"
+            aria-expanded="true"
+            aria-controls={resultsId}
+            aria-activedescendant={hasResults ? `${resultsId}-option-${selectedIndex}` : undefined}
+            onKeyDown={navigateRows}
             value={query}
             onChange={(event) => onQuery(event.target.value)}
             placeholder={mode === 'recent' ? t('searchRecentlyOpened') : t('commandPlaceholder')}
           />
           <kbd>esc</kbd>
         </div>
-        <div className="command-results">
+        <div ref={resultsRef} id={resultsId} className="command-results" role="listbox" aria-label={t('commandCenter')}>
           {typedRemoteUrl && (
-            <div className="command-group">
-              <label>URL</label>
-              <button className="command-row active" onClick={() => onTypedUrl(query.trim())}>
+            <div className="command-group" role="group" aria-label="URL">
+              <label aria-hidden="true">URL</label>
+              <button {...optionProps('typed-url')} onClick={() => onTypedUrl(query.trim())}>
                 <Globe2 />
                 <span>
                   <strong>{t('openUrl')}</strong>
@@ -193,14 +237,10 @@ export function CommandPalette({
             </div>
           )}
           {visibleRecent.length > 0 && (
-            <div className="command-group">
-              <label>{t('recentlyOpened')}</label>
-              {visibleRecent.map((item, index) => (
-                <button
-                  key={item.id}
-                  className={`command-row ${!needle && index === 0 ? 'active' : ''}`}
-                  onClick={() => onRecent(item)}
-                >
+            <div className="command-group" role="group" aria-label={t('recentlyOpened')}>
+              <label aria-hidden="true">{t('recentlyOpened')}</label>
+              {visibleRecent.map((item) => (
+                <button key={item.id} {...optionProps(`recent:${item.id}`)} onClick={() => onRecent(item)}>
                   <RecentResourceIcon resource={item} />
                   <span>
                     <strong>{item.title}</strong>
@@ -211,10 +251,14 @@ export function CommandPalette({
             </div>
           )}
           {visibleWorkspaceMatches.length > 0 && (
-            <div className="command-group">
-              <label>{t('workspaceFiles')}</label>
+            <div className="command-group" role="group" aria-label={t('workspaceFiles')}>
+              <label aria-hidden="true">{t('workspaceFiles')}</label>
               {visibleWorkspaceMatches.map((file) => (
-                <button key={file.id} className="command-row workspace-match" onClick={() => onWorkspaceFile(file)}>
+                <button
+                  key={file.id}
+                  {...optionProps(`workspace:${file.id}`, 'workspace-match')}
+                  onClick={() => onWorkspaceFile(file)}
+                >
                   <File />
                   <span>
                     <strong>{file.name}</strong>
@@ -225,12 +269,12 @@ export function CommandPalette({
             </div>
           )}
           {actions.length > 0 && (
-            <div className="command-group">
-              <label>{t('commands')}</label>
+            <div className="command-group" role="group" aria-label={t('commands')}>
+              <label aria-hidden="true">{t('commands')}</label>
               {actions.map((action) => (
                 <button
                   key={action.key}
-                  className="command-row"
+                  {...optionProps(`action:${action.key}`)}
                   onClick={() => {
                     action.run();
                     if (action.key !== 'url' && action.key !== 'settings') onClose();
@@ -247,10 +291,14 @@ export function CommandPalette({
             </div>
           )}
           {visibleMatches.length > 0 && (
-            <div className="command-group">
-              <label>{t('currentDocument')}</label>
+            <div className="command-group" role="group" aria-label={t('currentDocument')}>
+              <label aria-hidden="true">{t('currentDocument')}</label>
               {visibleMatches.map((match) => (
-                <button key={match.id} className="command-row document-match" onClick={() => onMatch(match)}>
+                <button
+                  key={match.id}
+                  {...optionProps(`match:${match.id}`, 'document-match')}
+                  onClick={() => onMatch(match)}
+                >
                   <Search />
                   <span>
                     <strong>{match.text}</strong>
@@ -262,7 +310,11 @@ export function CommandPalette({
               ))}
             </div>
           )}
-          {!hasResults && <p className="command-empty">{t('noCommandResults')}</p>}
+          {!hasResults && (
+            <p className="command-empty" role="status">
+              {t('noCommandResults')}
+            </p>
+          )}
         </div>
         <footer>
           <span>↑↓ {t('search')}</span>

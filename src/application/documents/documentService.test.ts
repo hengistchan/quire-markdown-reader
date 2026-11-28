@@ -15,7 +15,7 @@ function source(title: string, dispose = vi.fn()): DocumentSource {
 }
 
 describe('DocumentService source lifecycle', () => {
-  it('disposes the old source and all of its resources before opening another source', async () => {
+  it('disposes the old source and all of its resources when the replacement commits', async () => {
     const revoked: string[] = [];
     const objectUrls = ['blob:first', 'blob:second'];
     const first = source(
@@ -28,7 +28,12 @@ describe('DocumentService source lifecycle', () => {
     const service = new DocumentService();
 
     await service.open(first);
-    await service.open(second);
+    const candidate = await service.prepare(second);
+    expect(revoked).toEqual([]);
+    service.resolveLink('old-link');
+    expect(first.resolveLink).toHaveBeenCalledWith('old-link');
+    candidate.commit();
+    candidate.dispose();
 
     expect(revoked).toEqual(objectUrls);
     expect(first.dispose).toHaveBeenCalledOnce();
@@ -36,6 +41,68 @@ describe('DocumentService source lifecycle', () => {
 
     service.dispose();
     expect(second.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('preserves the displayed document after a failed replacement', async () => {
+    const first = source('First');
+    const failed = source('Failed');
+    vi.mocked(failed.load).mockRejectedValue(new Error('Unavailable'));
+    const service = new DocumentService();
+    const firstSnapshot = await service.open(first);
+
+    await expect(service.open(failed)).rejects.toThrow('Unavailable');
+
+    expect(first.dispose).not.toHaveBeenCalled();
+    expect(failed.dispose).toHaveBeenCalledOnce();
+    service.resolveLink('guide.md');
+    await service.resolveAsset('image.png');
+    await expect(service.refresh()).resolves.toEqual({ changed: false, snapshot: firstSnapshot });
+    expect(first.resolveLink).toHaveBeenCalledWith('guide.md');
+    expect(first.resolveAsset).toHaveBeenCalledWith('image.png', undefined);
+  });
+
+  it('rolls back a prepared candidate when cancellation arrives before commit', async () => {
+    const first = source('First');
+    const second = source('Second');
+    const service = new DocumentService();
+    const operation = new AbortController();
+    await service.open(first);
+    const candidate = await service.prepare(second, operation.signal);
+
+    operation.abort(new DOMException('Superseded', 'AbortError'));
+
+    expect(() => candidate.commit()).toThrow('Superseded');
+    expect(first.dispose).not.toHaveBeenCalled();
+    expect(second.dispose).toHaveBeenCalledOnce();
+    service.resolveLink('still-first');
+    expect(first.resolveLink).toHaveBeenCalledWith('still-first');
+  });
+
+  it('cannot commit a candidate superseded by a later open', async () => {
+    const service = new DocumentService();
+    const first = source('First');
+    const second = source('Second');
+    const candidate = await service.prepare(first);
+    await service.open(second);
+
+    expect(() => candidate.commit()).toThrow();
+    expect(first.dispose).toHaveBeenCalledOnce();
+    service.resolveLink('second');
+    expect(second.resolveLink).toHaveBeenCalledWith('second');
+  });
+
+  it('retains assets for the active source while a replacement is only prepared', async () => {
+    const service = new DocumentService();
+    const first = { ...source('First'), retainAssets: vi.fn() };
+    const second = { ...source('Second'), retainAssets: vi.fn() };
+    await service.open(first);
+    const prepared = await service.prepare(second);
+    service.retainAssets(['first.png']);
+    expect(first.retainAssets).toHaveBeenCalledWith(['first.png']);
+    expect(second.retainAssets).not.toHaveBeenCalled();
+    prepared.commit();
+    service.retainAssets(['second.png']);
+    expect(second.retainAssets).toHaveBeenCalledWith(['second.png']);
   });
 
   it('aborts an in-flight load when the service is disposed', async () => {

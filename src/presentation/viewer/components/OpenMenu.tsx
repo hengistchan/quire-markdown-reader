@@ -29,7 +29,14 @@ export function OpenMenu({
   onClose: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => menuRef.current?.focus(), []);
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    const menu = menuRef.current;
+    menu?.focus();
+    return () => {
+      if (document.activeElement === document.body || menu?.contains(document.activeElement)) previousFocus?.focus();
+    };
+  }, []);
 
   const navigate = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
@@ -62,6 +69,7 @@ export function OpenMenu({
       ref={menuRef}
       className="popover-menu open-menu"
       tabIndex={-1}
+      role="group"
       aria-label={t('openContent')}
       onKeyDown={navigate}
     >

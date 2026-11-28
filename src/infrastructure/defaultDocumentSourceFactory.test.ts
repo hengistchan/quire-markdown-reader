@@ -107,7 +107,7 @@ describe('DefaultDocumentSourceFactory', () => {
     await expect(source.resolveAsset('../image.png')).resolves.toMatchObject({ type: 'object-url', url: 'blob:first' });
     await expect(source.resolveAsset('../image.png')).resolves.toMatchObject({
       type: 'object-url',
-      url: 'blob:second',
+      url: 'blob:first',
     });
     expect(source.resolveLink('../README.md#start')).toEqual({
       type: 'workspace-document',
@@ -116,6 +116,7 @@ describe('DefaultDocumentSourceFactory', () => {
     });
     source.dispose();
 
-    expect(revokeObjectURL.mock.calls).toEqual([['blob:first'], ['blob:second']]);
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(revokeObjectURL.mock.calls).toEqual([['blob:first']]);
   });
 });

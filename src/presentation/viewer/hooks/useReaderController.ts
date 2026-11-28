@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { readerErrorMessage } from '../../../shared/errors/readerError';
+import { readerErrorMessage, toReaderError } from '../../../shared/errors/readerError';
 import { createShortcutLabels } from '../../../core/shortcuts';
 import type { ReaderSettings, SidebarMode } from '../../../shared/types';
 import { WIDE_READER_WIDTH } from '../../../shared/defaultSettings';
@@ -57,9 +57,9 @@ export function useReaderController(controller: ReaderController) {
   const {
     articleRef,
     activeHeadingId,
-    progress,
     queueDocumentNavigation,
     htmlMarkup,
+    largeDocument,
     headings,
     readMinutes,
     workspaceName,
@@ -72,33 +72,21 @@ export function useReaderController(controller: ReaderController) {
     void navigateToTargetRef.current?.(target);
   });
   const recentFeature = useRecentDocuments(controller, session, activeHeadingId);
-  const {
-    items: recent,
-    record: recordRecent,
-    resumeTarget,
-    clearResume,
-    prepareResume,
-    continueReading,
-    startFromTop,
-  } = recentFeature;
+  const { items: recent, resumeTarget, clearResume, prepareResume, continueReading, startFromTop } = recentFeature;
   const recentResourcesFeature = useRecentResources(controller);
-  const {
-    items: recentResources,
-    remember: rememberRecentResource,
-    updateWorkspaceDocument: updateRecentWorkspaceDocument,
-  } = recentResourcesFeature;
+  const { items: recentResources, remember: rememberRecentResource } = recentResourcesFeature;
   const [commandMode, setCommandMode] = useState<CommandPaletteMode>('default');
 
   const { openMenuOpen, moreMenuOpen, commandOpen, settingsOpen, urlOpen } = overlays;
 
   const shortcutLabels = useMemo(() => createShortcutLabels(), []);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    controller.start();
+    return () => {
       navigationOperation.cancel();
       controller.dispose();
-    },
-    [controller, navigationOperation],
-  );
+    };
+  }, [controller, navigationOperation]);
 
   const updateSettings = settingsFeature.update;
   const documents = useDocumentOpen({
@@ -107,9 +95,8 @@ export function useReaderController(controller: ReaderController) {
     navigation,
     dispatchSession,
     queueDocumentNavigation,
-    recordRecent,
-    rememberRecentResource,
-    updateRecentWorkspaceDocument,
+    replaceRecent: recentFeature.replace,
+    replaceRecentResources: recentResourcesFeature.replace,
     setSidebarMode,
     closeOverlay: overlays.close,
     showError: setError,
@@ -206,6 +193,7 @@ export function useReaderController(controller: ReaderController) {
       activateWorkspace(handle, path, id, 'replace', false, undefined, signal),
     setRestorableWorkspace,
     setSidebarMode,
+    showError: setError,
   });
 
   const search = useReaderSearch({
@@ -241,31 +229,36 @@ export function useReaderController(controller: ReaderController) {
     event.preventDefault();
     setDragActive(false);
     const signal = navigationOperation.begin();
-    for (const item of [...event.dataTransfer.items]) {
-      const getHandle = (item as DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> })
-        .getAsFileSystemHandle;
-      const handle = await getHandle?.call(item);
-      if (signal.aborted) return;
-      if (handle?.kind === 'directory') {
-        await activateWorkspace(
-          handle as FileSystemDirectoryHandle,
-          undefined,
-          undefined,
-          'push',
-          false,
-          undefined,
-          signal,
-          true,
-        );
-        return;
+    try {
+      for (const item of [...event.dataTransfer.items]) {
+        const getHandle = (
+          item as DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> }
+        ).getAsFileSystemHandle;
+        const handle = await getHandle?.call(item);
+        if (signal.aborted) return;
+        if (handle?.kind === 'directory') {
+          await activateWorkspace(
+            handle as FileSystemDirectoryHandle,
+            undefined,
+            undefined,
+            'push',
+            false,
+            undefined,
+            signal,
+            true,
+          );
+          return;
+        }
+        if (handle?.kind === 'file') {
+          await handleFileHandle(handle as FileSystemFileHandle, undefined, undefined, 'push', signal, true);
+          return;
+        }
       }
-      if (handle?.kind === 'file') {
-        await handleFileHandle(handle as FileSystemFileHandle, undefined, undefined, 'push', signal, true);
-        return;
-      }
+      const file = event.dataTransfer.files[0];
+      if (file && !signal.aborted) await handleFile(file, signal);
+    } catch (caught) {
+      if (!signal.aborted) setError(toReaderError(caught, 'file-read-failed'));
     }
-    const file = event.dataTransfer.files[0];
-    if (file && !signal.aborted) await handleFile(file, signal);
   };
 
   const toggleWorkspacePanel = () => {
@@ -327,9 +320,9 @@ export function useReaderController(controller: ReaderController) {
       handleArticleClick,
       headings,
       htmlMarkup,
+      largeDocument,
       jumpToHeading,
       openRemote,
-      progress,
       readMinutes,
       remoteState,
       session,

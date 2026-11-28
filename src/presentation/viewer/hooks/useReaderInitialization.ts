@@ -6,6 +6,7 @@ import type { ImportedDocument, ReaderSettings, SidebarMode } from '../../../sha
 import type { RecentItem } from '../../../application/ports/recentRepository';
 import type { RecentResource } from '../../../application/ports/recentResourceRepository';
 import type { NavigationOperationController } from '../../../application/navigation/navigationOperationController';
+import { toReaderError, type ReaderError } from '../../../shared/errors/readerError';
 
 interface ReaderInitializationOptions {
   controller: ReaderController;
@@ -24,17 +25,22 @@ interface ReaderInitializationOptions {
   navigationOperation: NavigationOperationController;
   setRestorableWorkspace(value: PersistedWorkspaceHandle): void;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode | null>>;
+  showError?(error: ReaderError): void;
 }
 
 export function useReaderInitialization(options: ReaderInitializationOptions): void {
-  const initialized = useRef(false);
+  const latest = useRef(options);
+  latest.current = options;
+  const { controller, navigationOperation } = options;
 
   useEffect(() => {
-    if (initialized.current) return;
-    initialized.current = true;
+    let cancelled = false;
+    const signal = navigationOperation.begin();
+    const isCurrent = () => !cancelled && !signal.aborted;
     void (async () => {
-      const signal = options.navigationOperation.begin();
-      const initializedReader = await options.controller.initialize();
+      const initializedReader = await controller.initialize();
+      if (!isCurrent()) return;
+      const options = latest.current;
       options.replaceSettings(initializedReader.settings);
       options.replaceRecent(initializedReader.recent);
       options.replaceRecentResources(initializedReader.recentResources);
@@ -71,6 +77,11 @@ export function useReaderInitialization(options: ReaderInitializationOptions): v
       } catch {
         // An old or browser-incompatible handle should not block the reader.
       }
-    })();
-  }, [options]);
+    })().catch((caught: unknown) => {
+      if (isCurrent()) latest.current.showError?.(toReaderError(caught, 'file-read-failed'));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [controller, navigationOperation]);
 }

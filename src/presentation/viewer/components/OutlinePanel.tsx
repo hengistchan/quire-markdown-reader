@@ -1,17 +1,32 @@
 import { useEffect, useRef } from 'react';
 import type { HeadingItem } from '../../../shared/types';
+import { useReadingProgress } from '../hooks/useReadingProgress';
 import type { Translator } from './types';
+
+function OutlineProgress({ t, resetKey }: { t: Translator; resetKey: string }) {
+  const progress = useReadingProgress(resetKey);
+  return (
+    <div className="outline-progress">
+      <span>
+        {t('readingProgress')} {Math.round(progress)}%
+      </span>
+      <i>
+        <b style={{ width: `${progress}%` }} />
+      </i>
+    </div>
+  );
+}
 
 export function OutlinePanel({
   headings,
   activeId,
-  progress,
+  progressKey,
   t,
   onJump,
 }: {
   headings: HeadingItem[];
   activeId?: string;
-  progress: number;
+  progressKey: string;
   t: Translator;
   onJump: (id: string) => void;
 }) {
@@ -32,6 +47,7 @@ export function OutlinePanel({
           <button
             key={heading.id}
             className={activeId === heading.id ? 'active' : ''}
+            aria-current={activeId === heading.id ? 'location' : undefined}
             style={{ paddingInlineStart: `${10 + Math.max(0, heading.level - 1) * 8}px` }}
             onClick={() => onJump(heading.id)}
           >
@@ -40,14 +56,7 @@ export function OutlinePanel({
         ))}
         {headings.length === 0 && <p className="outline-empty">{t('noOutline')}</p>}
       </nav>
-      <div className="outline-progress">
-        <span>
-          {t('readingProgress')} {Math.round(progress)}%
-        </span>
-        <i>
-          <b style={{ width: `${progress}%` }} />
-        </i>
-      </div>
+      <OutlineProgress t={t} resetKey={progressKey} />
     </>
   );
 }

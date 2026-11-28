@@ -176,7 +176,7 @@ async function installWorkspacePicker(
 
 async function openRemote(page: Page, url: string): Promise<void> {
   await page.getByRole('button', { name: 'Open', exact: true }).click();
-  await page.getByRole('button', { name: 'Open URL' }).click();
+  await page.locator('.open-menu').getByRole('button', { name: 'Open URL' }).click();
   const dialog = page.getByRole('dialog', { name: 'Open Markdown from the web' });
   await dialog.getByPlaceholder('https://example.com/guide.md').fill(url);
   await dialog.getByRole('button', { name: 'Open' }).click();
@@ -352,7 +352,7 @@ const embedded = true;
       .toBeGreaterThan(maxCustomReaderBox!.width);
 
     await openControl.click();
-    await page.getByRole('button', { name: 'Open folder' }).click();
+    await page.locator('.open-menu').getByRole('button', { name: 'Open folder' }).click();
     await expect(page.locator('.document-identity strong')).toHaveText('README');
     await expect(page.getByRole('button', { name: 'docs' })).toBeVisible();
     await expect(page.getByRole('button', { name: /guide\.md/ })).toBeVisible();
@@ -612,12 +612,12 @@ const embedded = true;
     const commandCenter = reopened.getByRole('dialog', { name: 'Command center' });
     await commandCenter.getByPlaceholder('Type a command, filename, or URL…').fill('guide');
     await expect(commandCenter.getByText('Workspace files')).toBeVisible();
-    await commandCenter.getByRole('button', { name: /guide\.md/ }).click();
+    await commandCenter.getByRole('option', { name: /guide\.md/ }).click();
     await expect(reopened.locator('.document-identity strong')).toHaveText('guide');
     await reopened.keyboard.press('Control+K');
     const documentSearch = reopened.getByRole('dialog', { name: 'Command center' });
     await documentSearch.getByPlaceholder('Type a command, filename, or URL…').fill('After refresh');
-    await documentSearch.getByRole('button', { name: /After refresh/ }).click();
+    await documentSearch.getByRole('option', { name: /After refresh/ }).click();
     await expect(reopened.locator('mark[data-quire-search-hit]')).toHaveText('After refresh');
 
     let remoteImageRequests = 0;
@@ -725,7 +725,7 @@ test('reopens persisted Recent Resources with workspace permission and last-docu
     await page.goto(`chrome-extension://${id}/viewer.html`);
 
     await page.getByRole('button', { name: 'Open', exact: true }).click();
-    await page.getByRole('button', { name: 'Open folder' }).click();
+    await page.locator('.open-menu').getByRole('button', { name: 'Open folder' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Workspace Home' })).toBeVisible();
     await page.getByRole('button', { name: 'guide.md' }).click();
     await expect(page.locator('.document-identity strong')).toHaveText('guide');
@@ -733,10 +733,10 @@ test('reopens persisted Recent Resources with workspace permission and last-docu
     await openRemote(page, `http://127.0.0.1:${address.port}/recent.md`);
     await expect(page.getByText('Remote resource body.')).toBeVisible();
     await page.getByRole('button', { name: 'Open', exact: true }).click();
-    await page.getByRole('button', { name: 'Open file' }).click();
+    await page.locator('.open-menu').getByRole('button', { name: 'Open file' }).click();
     await expect(page.getByText('Local file body.')).toBeVisible();
     await page.getByRole('button', { name: 'Open', exact: true }).click();
-    await page.getByRole('button', { name: 'Open file' }).click();
+    await page.locator('.open-menu').getByRole('button', { name: 'Open file' }).click();
     await expect(page.getByText('Local file body.')).toBeVisible();
 
     await page.getByRole('button', { name: 'Open', exact: true }).click();

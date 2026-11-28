@@ -1,5 +1,6 @@
 import type { TranslationKey } from '../i18n';
 import { RemoteDocumentError } from './remoteDocumentError';
+import { DocumentSizeError } from '../documentLimits';
 
 export type ReaderErrorCode =
   | 'invalid-url'
@@ -8,6 +9,7 @@ export type ReaderErrorCode =
   | 'imported-unavailable'
   | 'file-type-invalid'
   | 'file-read-failed'
+  | 'document-too-large'
   | 'folder-unsupported'
   | 'workspace-read-failed'
   | 'workspace-empty'
@@ -41,6 +43,8 @@ export function readerErrorMessage(error: ReaderError, t: (key: TranslationKey) 
       return t('fileTypeError');
     case 'file-read-failed':
       return t('fileReadError');
+    case 'document-too-large':
+      return t('documentTooLarge');
     case 'folder-unsupported':
       return t('folderUnsupported');
     case 'workspace-read-failed':
@@ -65,6 +69,7 @@ export function readerErrorMessage(error: ReaderError, t: (key: TranslationKey) 
 }
 
 export function toReaderError(error: unknown, fallback: ReaderErrorCode): ReaderError {
+  if (error instanceof DocumentSizeError) return { code: 'document-too-large', cause: error, retryable: false };
   if (error instanceof RemoteDocumentError) {
     if (error.code === 'invalid-url') return { code: 'invalid-url', cause: error, retryable: false };
     if (error.code === 'too-large') return { code: 'remote-too-large', cause: error, retryable: false };

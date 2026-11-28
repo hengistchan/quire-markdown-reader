@@ -9,6 +9,8 @@ import { footnote } from '@mdit/plugin-footnote';
 import { tasklist } from '@mdit/plugin-tasklist';
 import type { ReaderSettings } from '../shared/types';
 import type { HeadingItem } from '../shared/types';
+import { addHtmlSourceLines } from './htmlSourceLines';
+import { prepareRenderedDocument } from './renderedDocument';
 
 export type MarkdownRenderOptions = Pick<
   ReaderSettings,
@@ -149,7 +151,16 @@ export function createMarkdownRenderer(
   });
   markdown.core.ruler.push('source-line-attributes', (state) => {
     for (const token of state.tokens) {
+      if (token.map && token.type === 'inline' && token.children) {
+        let line = token.map[0];
+        for (const child of token.children) {
+          if (child.type === 'html_inline') child.content = addHtmlSourceLines(child.content, [line, token.map[1]]);
+          if (child.type === 'softbreak' || child.type === 'hardbreak') line += 1;
+          else line += child.content.split('\n').length - 1;
+        }
+      }
       if (!token.map || token.type === 'inline' || token.type.endsWith('_close')) continue;
+      if (token.type === 'html_block') token.content = addHtmlSourceLines(token.content, token.map);
       token.attrSet('data-source-line-start', String(token.map[0] + 1));
       token.attrSet('data-source-line-end', String(token.map[1]));
     }
@@ -205,11 +216,16 @@ export function getMarkdownRenderer(settings: MarkdownRenderOptions, runtime: Ma
   return renderer;
 }
 
+const FENCE_LINE = /^[ \t]*(`{3,}|~{3,})([^\r\n]*)$/gmu;
+const CJK_CHARACTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const CJK_CHARACTER_SPLIT = /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])/gu;
+const WORD_TOKEN = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+
 function needsHighlight(source: string): boolean {
+  FENCE_LINE.lastIndex = 0;
   let openFence: { character: '`' | '~'; length: number } | undefined;
-  for (const line of source.replaceAll('\r\n', '\n').split('\n')) {
-    const match = /^\s*(`{3,}|~{3,})(.*)$/u.exec(line);
-    if (!match) continue;
+  let match: RegExpExecArray | null;
+  while ((match = FENCE_LINE.exec(source))) {
     const marker = match[1]!;
     const character = marker[0] as '`' | '~';
     if (openFence) {
@@ -266,66 +282,24 @@ export async function loadMarkdownFeatureRuntime(
   return currentMarkdownFeatureRuntime();
 }
 
-function inlineText(token: { content: string; children?: Array<{ type: string; content: string }> | null }): string {
-  if (!token.children) return token.content;
-  return token.children
-    .map((child) => {
-      if (child.type === 'softbreak' || child.type === 'hardbreak') return ' ';
-      return child.content;
-    })
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/\s+#$/u, '');
-}
-
-function collectHeadings(tokens: ReturnType<MarkdownIt['parse']>): HeadingItem[] {
-  const headings: HeadingItem[] = [];
-  for (let index = 0; index < tokens.length; index += 1) {
-    const opening = tokens[index];
-    if (opening?.type !== 'heading_open') continue;
-    const inline = tokens[index + 1];
-    headings.push({
-      id: opening.attrGet('id') ?? '',
-      text: inline ? inlineText(inline) : '',
-      level: Number(opening.tag.slice(1)),
-      sourceLine: opening.map?.[0] === undefined ? undefined : opening.map[0] + 1,
-    });
-  }
-  return headings;
-}
-
 function estimateReadMinutes(source: string): number {
-  const words = source
-    .replace(/[`#>*_\-[\]]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length;
-  return Math.max(1, Math.ceil(words / 220));
-}
-
-function prepareDocumentResources(html: string, settings: MarkdownRenderOptions): string {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  for (const image of template.content.querySelectorAll<HTMLImageElement>('img')) {
-    image.removeAttribute('srcset');
-    const source = image.getAttribute('src');
-    if (!source) continue;
-    image.removeAttribute('src');
-    image.dataset.resourceSrc = source;
-    image.loading = 'lazy';
-    image.decoding = 'async';
-    image.referrerPolicy = settings.remoteImageReferrerPolicy;
-    if (!settings.loadRemoteImages && /^(?:https?:)?\/\//i.test(source)) {
-      image.dataset.resourceState = 'blocked';
+  let cjkCharacters = 0;
+  let words = 0;
+  WORD_TOKEN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = WORD_TOKEN.exec(source))) {
+    const token = match[0];
+    if (!CJK_CHARACTER.test(token)) {
+      words += 1;
+      continue;
+    }
+    for (const part of token.split(CJK_CHARACTER_SPLIT)) {
+      if (!part) continue;
+      if (CJK_CHARACTER.test(part)) cjkCharacters += 1;
+      else if (part.replace(/^['’]+|['’]+$/gu, '')) words += 1;
     }
   }
-  for (const element of template.content.querySelectorAll<HTMLElement>('[style]')) {
-    if (!settings.loadRemoteImages && /url\s*\(/iu.test(element.getAttribute('style') ?? '')) {
-      element.removeAttribute('style');
-    }
-  }
-  return template.innerHTML;
+  return Math.max(1, Math.ceil(words / 220 + cjkCharacters / 500));
 }
 
 export function renderMarkdownDocument(
@@ -338,22 +312,39 @@ export function renderMarkdownDocument(
   const tokens = renderer.parse(source, environment);
   const rendered = renderer.renderer.render(tokens, renderer.options, environment);
   const sanitized = DOMPurify.sanitize(rendered, {
+    RETURN_DOM_FRAGMENT: true,
     ADD_ATTR: [
       'target',
       'rel',
       'loading',
       'decoding',
+      'allowfullscreen',
       'data-mermaid-source',
       'data-source-line-start',
       'data-source-line-end',
     ],
-    ADD_TAGS: settings.enableKatex ? ['math', 'semantics', 'annotation', 'mrow', 'mi', 'mo', 'mn'] : [],
-    FORBID_ATTR: ['srcset'],
-    FORBID_TAGS: ['audio', 'embed', 'iframe', 'image', 'object', 'source', 'track', 'video'],
+    ADD_TAGS: [
+      ...(settings.enableHtml ? ['iframe'] : []),
+      ...(settings.enableKatex ? ['math', 'semantics', 'annotation', 'mrow', 'mi', 'mo', 'mn'] : []),
+    ],
+    FORBID_ATTR: ['srcset', 'background', 'ping', 'srcdoc'],
+    FORBID_TAGS: [
+      'audio',
+      'embed',
+      'image',
+      'feimage',
+      'object',
+      'source',
+      'track',
+      'video',
+      'animate',
+      'animatemotion',
+      'animatetransform',
+      'set',
+    ],
   });
   return {
-    html: prepareDocumentResources(sanitized, settings),
-    headings: collectHeadings(tokens),
+    ...prepareRenderedDocument(sanitized, settings),
     estimatedReadMinutes: estimateReadMinutes(source),
   };
 }

@@ -23,6 +23,7 @@ export function WorkspaceTree({
               className="folder-row"
               style={{ paddingInlineStart: `${12 + node.depth * 13}px` }}
               onClick={() => onToggle(node.path)}
+              aria-expanded={!collapsed.has(node.path)}
             >
               {collapsed.has(node.path) ? <ChevronRight /> : <ChevronDown />}
               <Folder />
@@ -44,6 +45,7 @@ export function WorkspaceTree({
             className={`file-row ${activeId === node.id ? 'active' : ''}`}
             style={{ paddingInlineStart: `${18 + node.depth * 13}px` }}
             onClick={() => onOpen(node.file)}
+            aria-current={activeId === node.id ? 'page' : undefined}
           >
             <File />
             <span>{node.name}</span>

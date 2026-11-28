@@ -35,6 +35,7 @@ export type RecentItemInput = RecentItem extends infer Item
   : never;
 
 export interface RecentRepository {
+  subscribe?(listener: (items: RecentItem[]) => void): () => void;
   list(): Promise<RecentItem[]>;
   put(item: RecentItemInput): Promise<RecentItem[]>;
   updatePosition(id: string, scrollPosition: number, headingId?: string): Promise<RecentItem[]>;

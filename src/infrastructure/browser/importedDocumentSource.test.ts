@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { READ_LOCAL_MARKDOWN_ASSET } from '../../core/localMarkdown';
 import { ImportedDocumentSource } from './importedDocumentSource';
+import { MAX_DOCUMENT_BYTES } from '../../shared/documentLimits';
 
 describe('ImportedDocumentSource', () => {
+  it('uses the same size budget for imported documents', async () => {
+    const source = new ImportedDocumentSource({ title: 'Large', markdown: 'x'.repeat(MAX_DOCUMENT_BYTES + 1) });
+    await expect(source.load()).rejects.toMatchObject({ name: 'DocumentSizeError' });
+  });
   it('bridges local relative assets instead of exposing opaque file URLs to the viewer', async () => {
     const sendMessage = vi.fn(async () => ({ dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }));
     const source = new ImportedDocumentSource(

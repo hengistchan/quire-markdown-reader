@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react';
-import type { DocumentResourceResolver } from '../../../application/documents/documentResource';
+import type { DocumentResourceResolver, ResolvedAsset } from '../../../application/documents/documentResource';
 
 export function useDocumentResources(
   articleRef: RefObject<HTMLElement | null>,
@@ -24,7 +24,16 @@ export function useDocumentResources(
         return;
       }
       image.dataset.resourceState = 'resolving';
-      const result = await resolver.resolveAsset(raw, controller.signal);
+      let result: ResolvedAsset;
+      try {
+        result = await resolver.resolveAsset(raw, controller.signal);
+      } catch {
+        if (cancelled || controller.signal.aborted) return;
+        image.dataset.resourceError = 'true';
+        image.dataset.resourceState = 'error';
+        image.alt = `${image.alt || raw} — ${unavailableMessage}`;
+        return;
+      }
       if (cancelled) return;
       if (result.type === 'unavailable') {
         if (result.reason === 'unsupported') {
@@ -52,6 +61,7 @@ export function useDocumentResources(
       image.dataset.resourceState = 'ready';
     };
     const images = [...articleRef.current.querySelectorAll<HTMLImageElement>('img[data-resource-src]')];
+    resolver.retainAssets?.(images.map((image) => image.dataset.resourceSrc ?? ''));
     if ('IntersectionObserver' in window) {
       observer = new IntersectionObserver(
         (entries) => {
@@ -71,6 +81,9 @@ export function useDocumentResources(
       cancelled = true;
       controller.abort();
       observer?.disconnect();
+      for (const image of images) {
+        if (image.dataset.resourceState === 'resolving') delete image.dataset.resourceState;
+      }
     };
   }, [articleRef, documentHtml, options.loadRemoteImages, options.referrerPolicy, resolver, unavailableMessage]);
 }
