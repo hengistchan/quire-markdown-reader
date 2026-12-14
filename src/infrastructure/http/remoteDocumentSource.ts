@@ -28,6 +28,19 @@ export interface RemoteMarkdownOptions {
   maxBytes?: number;
 }
 
+function isSupportedRemoteContentType(contentType: string | null): boolean {
+  if (!contentType) return true;
+  const mediaType = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (!mediaType) return true;
+  if (mediaType === 'text/html' || mediaType === 'application/xhtml+xml') return false;
+  if (mediaType.startsWith('text/')) return true;
+  return (
+    mediaType === 'application/octet-stream' ||
+    mediaType === 'application/markdown' ||
+    mediaType === 'application/x-markdown'
+  );
+}
+
 function concatChunks(chunks: Uint8Array[], total: number): Uint8Array {
   const combined = new Uint8Array(total);
   let offset = 0;
@@ -96,6 +109,10 @@ export async function fetchRemoteMarkdown(
     const response = await fetcher(value, { headers, cache: 'no-cache', signal: controller.signal });
     if (response.status === 304 && previous) return { state: previous, unchanged: true };
     if (!response.ok) throw new RemoteDocumentError('http-error', response.status);
+    if (!isSupportedRemoteContentType(response.headers.get('content-type'))) {
+      await response.body?.cancel('unsupported-content-type').catch(() => undefined);
+      throw new RemoteDocumentError('unsupported-content-type');
+    }
     const limit = options.maxBytes ?? MAX_REMOTE_BYTES;
     const length = Number(response.headers.get('content-length') ?? 0);
     if (Number.isFinite(length) && length > limit) {

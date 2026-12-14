@@ -100,6 +100,7 @@ export const zhCN: LocaleMessages = {
   remoteTimeout: '加载网络 Markdown 超时。',
   remoteServerError: '服务器返回了 HTTP',
   remoteTooLarge: 'Markdown 文件超过 5 MB。',
+  remoteUnsupportedType: '该网址返回的不是 Markdown 或纯文本文件。',
   updated: '文档已刷新',
   watching: '正在监听变化',
   hideSidebar: '隐藏侧栏',

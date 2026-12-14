@@ -100,6 +100,7 @@ export const en = {
   remoteTimeout: 'The remote Markdown request timed out.',
   remoteServerError: 'The server returned HTTP',
   remoteTooLarge: 'The Markdown file is larger than 5 MB.',
+  remoteUnsupportedType: 'That URL did not return a Markdown or plain-text document.',
   updated: 'Document refreshed',
   watching: 'Watching for changes',
   hideSidebar: 'Hide sidebar',
