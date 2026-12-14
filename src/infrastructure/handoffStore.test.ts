@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanupExpiredDocumentHandoffs,
   createDocumentHandoff,
@@ -50,5 +50,36 @@ describe('document handoff storage', () => {
     await createDocumentHandoff({ title: 'Old', markdown: '# Old' }, { id: 'old', now: 1 });
     await cleanupExpiredDocumentHandoffs(1 + DOCUMENT_HANDOFF_TTL_MS);
     await expect(takeDocumentHandoff('old', 2)).resolves.toBeUndefined();
+  });
+
+  it('closes the database connection even when a transaction fails', async () => {
+    const close = vi.fn();
+    const fakeDb = {
+      objectStoreNames: { contains: () => true },
+      close,
+      transaction: () => {
+        const tx: Record<string, unknown> = {
+          error: new Error('tx failed'),
+          objectStore: () => ({
+            get: () => {
+              queueMicrotask(() => (tx.onerror as (() => void) | undefined)?.());
+              return {};
+            },
+          }),
+        };
+        return tx;
+      },
+    };
+    const openSpy = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      const req: Record<string, unknown> = { result: fakeDb };
+      queueMicrotask(() => (req.onsuccess as (() => void) | undefined)?.());
+      return req as unknown as IDBOpenDBRequest;
+    });
+    try {
+      await expect(takeDocumentHandoff('failing-id')).rejects.toThrow('tx failed');
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 });

@@ -31,22 +31,23 @@ function isExpired(handoff: DocumentHandoff, now: number): boolean {
 
 export async function cleanupExpiredDocumentHandoffs(now = Date.now()): Promise<void> {
   const database = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE, 'readwrite');
-    const request = transaction.objectStore(STORE).openCursor();
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) return;
-      if (isExpired(cursor.value as DocumentHandoff, now)) cursor.delete();
-      cursor.continue();
-    };
-    transaction.oncomplete = () => {
-      database.close();
-      resolve();
-    };
-    transaction.onerror = () => reject(transaction.error ?? new Error('Could not clean document handoffs.'));
-    transaction.onabort = () => reject(transaction.error ?? new Error('Document handoff cleanup was aborted.'));
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite');
+      const request = transaction.objectStore(STORE).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        if (isExpired(cursor.value as DocumentHandoff, now)) cursor.delete();
+        cursor.continue();
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not clean document handoffs.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Document handoff cleanup was aborted.'));
+    });
+  } finally {
+    database.close();
+  }
 }
 
 export async function createDocumentHandoff(
@@ -61,39 +62,41 @@ export async function createDocumentHandoff(
   };
   await cleanupExpiredDocumentHandoffs(now);
   const database = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE, 'readwrite');
-    transaction.objectStore(STORE).put(handoff);
-    transaction.oncomplete = () => {
-      database.close();
-      resolve();
-    };
-    transaction.onerror = () => reject(transaction.error ?? new Error('Could not save document handoff.'));
-    transaction.onabort = () => reject(transaction.error ?? new Error('Document handoff save was aborted.'));
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite');
+      transaction.objectStore(STORE).put(handoff);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not save document handoff.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Document handoff save was aborted.'));
+    });
+  } finally {
+    database.close();
+  }
   return handoff.id;
 }
 
 export async function takeDocumentHandoff(id: string, now = Date.now()): Promise<ImportedDocument | undefined> {
   if (!id) return undefined;
   const database = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(STORE, 'readwrite');
-    const store = transaction.objectStore(STORE);
-    const request = store.get(id);
-    let result: ImportedDocument | undefined;
-    request.onsuccess = () => {
-      const handoff = request.result as DocumentHandoff | undefined;
-      if (handoff && !isExpired(handoff, now)) result = handoff.document;
-      store.delete(id);
-    };
-    transaction.oncomplete = () => {
-      database.close();
-      resolve(result);
-    };
-    transaction.onerror = () => reject(transaction.error ?? new Error('Could not take document handoff.'));
-    transaction.onabort = () => reject(transaction.error ?? new Error('Document handoff read was aborted.'));
-  });
+  try {
+    return await new Promise<ImportedDocument | undefined>((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite');
+      const store = transaction.objectStore(STORE);
+      const request = store.get(id);
+      let result: ImportedDocument | undefined;
+      request.onsuccess = () => {
+        const handoff = request.result as DocumentHandoff | undefined;
+        if (handoff && !isExpired(handoff, now)) result = handoff.document;
+        store.delete(id);
+      };
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not take document handoff.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Document handoff read was aborted.'));
+    });
+  } finally {
+    database.close();
+  }
 }
 
 export class IndexedDBHandoffRepository implements HandoffRepository {
