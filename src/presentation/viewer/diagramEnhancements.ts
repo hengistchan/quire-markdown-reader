@@ -223,39 +223,67 @@ function bindDiagramInteractions(
     reset.removeEventListener('click', resetView);
   });
 
+  const activePointers = new Map<number, { clientX: number; clientY: number }>();
   let dragStart: { clientX: number; clientY: number; panX: number; panY: number; pointerId: number } | undefined;
+
+  const startPinch = () => {
+    const entries = [...activePointers.entries()].slice(0, 2);
+    if (entries.length < 2) return;
+    const [[firstId, first], [secondId, second]] = entries as [
+      [number, { clientX: number; clientY: number }],
+      [number, { clientX: number; clientY: number }],
+    ];
+    const dist = pinchDistance(first, second);
+    if (dist < 1) return;
+    const state = readDiagramState(viewport);
+    const rect = viewport.getBoundingClientRect();
+    pinch = {
+      pointers: new Map([
+        [firstId, { ...first }],
+        [secondId, { ...second }],
+      ]),
+      baseDistance: dist,
+      baseScale: state.scale,
+      basePanX: state.panX,
+      basePanY: state.panY,
+      midX: (first.clientX + second.clientX) / 2 - rect.left,
+      midY: (first.clientY + second.clientY) / 2 - rect.top,
+    };
+    viewport.classList.remove('is-dragging');
+    dragStart = undefined;
+  };
 
   const onPointerDown = (event: PointerEvent) => {
     if (!(event.target as Element)?.closest('svg')) return;
-    if (dragStart) return;
+    activePointers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
     viewport.setPointerCapture?.(event.pointerId);
-    const state = readDiagramState(viewport);
-    dragStart = {
-      clientX: event.clientX,
-      clientY: event.clientY,
-      panX: state.panX,
-      panY: state.panY,
-      pointerId: event.pointerId,
-    };
-    viewport.classList.add('is-dragging');
+    if (activePointers.size === 1) {
+      const state = readDiagramState(viewport);
+      dragStart = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        panX: state.panX,
+        panY: state.panY,
+        pointerId: event.pointerId,
+      };
+      viewport.classList.add('is-dragging');
+    } else if (activePointers.size === 2) {
+      startPinch();
+    }
     event.preventDefault();
   };
 
   const onPointerMove = (event: PointerEvent) => {
-    if (dragStart && event.pointerId === dragStart.pointerId) {
-      update(
-        readDiagramState(viewport).scale,
-        dragStart.panX + event.clientX - dragStart.clientX,
-        dragStart.panY + event.clientY - dragStart.clientY,
-      );
-      return;
+    const tracked = activePointers.get(event.pointerId);
+    if (tracked) {
+      tracked.clientX = event.clientX;
+      tracked.clientY = event.clientY;
     }
-    if (pinch) {
-      const p = pinch.pointers.get(event.pointerId);
-      if (!p) return;
+    if (pinch && pinch.pointers.has(event.pointerId)) {
+      const p = pinch.pointers.get(event.pointerId)!;
       p.clientX = event.clientX;
       p.clientY = event.clientY;
-      if (pinch.pointers.size < 2) return;
+      if (pinch.pointers.size < 2 || pinch.baseDistance < 1) return;
       const pts = [...pinch.pointers.values()];
       const dist = pinchDistance(pts[0]!, pts[1]!);
       if (dist < 20) return;
@@ -266,70 +294,42 @@ function bindDiagramInteractions(
       viewport.dataset.diagramPanX = String(pinch.midX - (pinch.midX - pinch.basePanX) * scaleRatio);
       viewport.dataset.diagramPanY = String(pinch.midY - (pinch.midY - pinch.basePanY) * scaleRatio);
       apply();
+      return;
     }
-  };
-
-  const stopDragging = (event: PointerEvent) => {
+    if (activePointers.size === 2 && !pinch) {
+      startPinch();
+      return;
+    }
     if (dragStart && event.pointerId === dragStart.pointerId) {
-      viewport.releasePointerCapture?.(event.pointerId);
-      viewport.classList.remove('is-dragging');
-      dragStart = undefined;
+      update(
+        readDiagramState(viewport).scale,
+        dragStart.panX + event.clientX - dragStart.clientX,
+        dragStart.panY + event.clientY - dragStart.clientY,
+      );
     }
   };
 
   const endPointer = (event: PointerEvent) => {
-    stopDragging(event);
+    const wasTracked = activePointers.delete(event.pointerId);
+    if (wasTracked) {
+      try {
+        viewport.releasePointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore if the browser already released capture.
+      }
+    }
+    if (dragStart && event.pointerId === dragStart.pointerId) {
+      viewport.classList.remove('is-dragging');
+      dragStart = undefined;
+    }
     if (pinch) {
       pinch.pointers.delete(event.pointerId);
       if (pinch.pointers.size < 2) pinch = undefined;
     }
   };
 
-  const onPointerUp = (event: PointerEvent) => {
-    if (pinch && pinch.pointers.has(event.pointerId)) {
-      endPointer(event);
-      return;
-    }
-    stopDragging(event);
-  };
-
-  const onPointerCancel = (event: PointerEvent) => {
-    if (pinch && pinch.pointers.has(event.pointerId)) {
-      endPointer(event);
-      return;
-    }
-    stopDragging(event);
-  };
-
-  const onGotPointerCapture = (event: PointerEvent) => {
-    if (dragStart && event.pointerId !== dragStart.pointerId) {
-      const state = readDiagramState(viewport);
-      const pts: Array<{ clientX: number; clientY: number }> = [
-        { clientX: dragStart.clientX, clientY: dragStart.clientY },
-        { clientX: event.clientX, clientY: event.clientY },
-      ];
-      const dist = pinchDistance(pts[0]!, pts[1]!);
-      const rect = viewport.getBoundingClientRect();
-      const dragPointerId = dragStart.pointerId;
-      const p0 = pts[0]!;
-      const p1 = pts[1]!;
-      pinch = {
-        pointers: new Map<number, { clientX: number; clientY: number }>([
-          [dragPointerId, p0],
-          [event.pointerId, p1],
-        ]),
-        baseDistance: dist,
-        baseScale: state.scale,
-        basePanX: state.panX,
-        basePanY: state.panY,
-        midX: (p0.clientX + p1.clientX) / 2 - rect.left,
-        midY: (p0.clientY + p1.clientY) / 2 - rect.top,
-      };
-      viewport.classList.remove('is-dragging');
-      dragStart = undefined;
-      viewport.releasePointerCapture?.(event.pointerId);
-    }
-  };
+  const onPointerUp = (event: PointerEvent) => endPointer(event);
+  const onPointerCancel = (event: PointerEvent) => endPointer(event);
 
   const onWheel = (event: WheelEvent) => {
     if (!event.ctrlKey && !event.metaKey) return;
@@ -361,7 +361,6 @@ function bindDiagramInteractions(
   viewport.addEventListener('pointermove', onPointerMove);
   viewport.addEventListener('pointerup', onPointerUp);
   viewport.addEventListener('pointercancel', onPointerCancel);
-  viewport.addEventListener('gotpointercapture', onGotPointerCapture);
   viewport.addEventListener('wheel', onWheel, { passive: false });
   viewport.addEventListener('keydown', onKeyDown);
 
@@ -374,10 +373,11 @@ function bindDiagramInteractions(
     viewport.removeEventListener('pointermove', onPointerMove);
     viewport.removeEventListener('pointerup', onPointerUp);
     viewport.removeEventListener('pointercancel', onPointerCancel);
-    viewport.removeEventListener('gotpointercapture', onGotPointerCapture);
     viewport.removeEventListener('wheel', onWheel);
     viewport.removeEventListener('keydown', onKeyDown);
     observer?.disconnect();
+    activePointers.clear();
+    dragStart = undefined;
     pinch = undefined;
   });
 

@@ -141,6 +141,31 @@ describe('document enhancements', () => {
     cleanup();
   });
 
+  it('supports two-finger pinch-to-zoom using live pointer coordinates', () => {
+    const article = createArticle('<div class="mermaid"><svg role="img"><rect width="200" height="100"/></svg></div>');
+    const cleanup = enhanceDocument(article, labels);
+    const viewport = article.querySelector<HTMLElement>('.mermaid')!;
+    const svg = viewport.querySelector<SVGSVGElement>('svg')!;
+    const reset = article.querySelector<HTMLButtonElement>('[data-diagram-action="reset"]')!;
+    const pointer = (type: string, pointerId: number, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY }) as PointerEvent;
+      Object.defineProperty(event, 'pointerId', { value: pointerId });
+      return event;
+    };
+
+    svg.dispatchEvent(pointer('pointerdown', 1, 100, 100));
+    svg.dispatchEvent(pointer('pointermove', 1, 110, 100));
+    svg.dispatchEvent(pointer('pointerdown', 2, 210, 100));
+    svg.dispatchEvent(pointer('pointermove', 2, 260, 100));
+
+    expect(Number(viewport.dataset.diagramScale)).toBeCloseTo(1.5, 5);
+    expect(reset.textContent).toBe('150%');
+
+    svg.dispatchEvent(pointer('pointerup', 2, 260, 100));
+    svg.dispatchEvent(pointer('pointerup', 1, 110, 100));
+    cleanup();
+  });
+
   it('opens a lightbox when the expand button is clicked', () => {
     const article = createArticle('<div class="mermaid"><svg role="img"><rect width="200" height="100"/></svg></div>');
     const cleanup = enhanceDocument(article, labels);
@@ -277,14 +302,8 @@ describe('document enhancements', () => {
     const rect = viewport.getBoundingClientRect();
     // First pointer down
     svg.dispatchEvent(pointerEvent('pointerdown', rect.left + 100, rect.top + 50, 1));
-    // Second pointer down (triggers pinch via gotpointercapture)
-    const gotCaptureEvent = new MouseEvent('gotpointercapture', {
-      bubbles: true,
-      clientX: rect.left + 160,
-      clientY: rect.top + 50,
-    });
-    Object.defineProperty(gotCaptureEvent, 'pointerId', { value: 2 });
-    viewport.dispatchEvent(gotCaptureEvent);
+    // Second pointer down starts pinch gesture
+    svg.dispatchEvent(pointerEvent('pointerdown', rect.left + 160, rect.top + 50, 2));
 
     // Both pointers move apart (pinch out)
     viewport.dispatchEvent(pointerEvent('pointermove', rect.left + 90, rect.top + 50, 1));
@@ -310,9 +329,7 @@ describe('document enhancements', () => {
     const midY = rect.top + 50;
 
     svg.dispatchEvent(pointerEvent('pointerdown', midX - 30, midY, 1));
-    const gotCaptureEvent = new MouseEvent('gotpointercapture', { bubbles: true, clientX: midX + 30, clientY: midY });
-    Object.defineProperty(gotCaptureEvent, 'pointerId', { value: 2 });
-    viewport.dispatchEvent(gotCaptureEvent);
+    svg.dispatchEvent(pointerEvent('pointerdown', midX + 30, midY, 2));
 
     viewport.dispatchEvent(pointerEvent('pointermove', midX - 50, midY, 1));
     viewport.dispatchEvent(pointerEvent('pointermove', midX + 50, midY, 2));
@@ -332,21 +349,18 @@ describe('document enhancements', () => {
 
     const rect = viewport.getBoundingClientRect();
     svg.dispatchEvent(pointerEvent('pointerdown', rect.left + 100, rect.top + 50, 1));
-    const gotCaptureEvent = new MouseEvent('gotpointercapture', {
-      bubbles: true,
-      clientX: rect.left + 160,
-      clientY: rect.top + 50,
-    });
-    Object.defineProperty(gotCaptureEvent, 'pointerId', { value: 2 });
-    viewport.dispatchEvent(gotCaptureEvent);
+    svg.dispatchEvent(pointerEvent('pointerdown', rect.left + 160, rect.top + 50, 2));
 
     viewport.dispatchEvent(pointerEvent('pointermove', rect.left + 80, rect.top + 50, 1));
     viewport.dispatchEvent(pointerEvent('pointermove', rect.left + 200, rect.top + 50, 2));
 
     const beforeTransform = svg.style.transform;
 
-    // Release one pointer
+    // Release one pointer (pinch ends immediately; moving remaining pointer does not zoom)
     viewport.dispatchEvent(pointerEvent('pointerup', rect.left + 80, rect.top + 50, 1));
+    viewport.dispatchEvent(pointerEvent('pointermove', rect.left + 240, rect.top + 50, 2));
+    expect(/scale\(([\d.]+)\)/.exec(svg.style.transform)![1]).toBe(/scale\(([\d.]+)\)/.exec(beforeTransform)![1]);
+    viewport.dispatchEvent(pointerEvent('pointerup', rect.left + 240, rect.top + 50, 2));
 
     // Subsequent drag should work (proving pinch is over)
     svg.dispatchEvent(pointerEvent('pointerdown', rect.left + 50, rect.top + 50, 3));
