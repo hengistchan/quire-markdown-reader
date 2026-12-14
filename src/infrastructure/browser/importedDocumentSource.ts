@@ -46,7 +46,8 @@ export class ImportedDocumentSource implements DocumentSource {
   }
 
   async resolveAsset(href: string): Promise<ResolvedAsset> {
-    if (!this.document.sourceUrl || !isRelativeUrl(href)) return { type: 'unavailable', reason: 'unsupported' };
+    if (!isRelativeUrl(href)) return { type: 'unavailable', reason: 'unsupported' };
+    if (!this.document.sourceUrl) return { type: 'unavailable', reason: 'source-unavailable' };
     try {
       const url = new URL(href, this.document.sourceUrl);
       if (url.protocol === 'file:') {

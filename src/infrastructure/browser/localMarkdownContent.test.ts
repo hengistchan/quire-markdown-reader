@@ -110,7 +110,7 @@ describe('local-file reader content entrypoint', () => {
     listeners.get('hashchange')!(new Event('hashchange'));
     expect(postMessage).toHaveBeenCalledWith(
       { type: SELECT_LOCAL_MARKDOWN_WORKSPACE_FILE, filePath: 'README.md' },
-      '*',
+      'chrome-extension://fixture',
     );
     postMessage.mockClear();
     listeners.get('hashchange')!(new Event('hashchange'));
