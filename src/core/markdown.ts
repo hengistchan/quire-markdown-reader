@@ -239,8 +239,11 @@ function needsHighlight(source: string): boolean {
   return false;
 }
 
-function needsKatex(source: string): boolean {
-  return /(?:^|[^\\])\$(?:\$|[^$\n])/u.test(source);
+const DISPLAY_MATH = /(?:^|[^\\])\$\$[\s\S]+?(?:^|[^\\])\$\$/u;
+const INLINE_MATH = /(?:^|[^\\$])\$(?!\s)(?:\\.|[^$\\\n])*?(?<![\\\s])\$/u;
+
+export function needsKatex(source: string): boolean {
+  return DISPLAY_MATH.test(source) || INLINE_MATH.test(source);
 }
 
 export function currentMarkdownFeatureRuntime(): MarkdownFeatureRuntime {

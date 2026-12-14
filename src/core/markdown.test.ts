@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getMarkdownRenderer,
   loadMarkdownFeatureRuntime,
+  needsKatex,
   renderMarkdown,
   renderMarkdownDocument,
   renderPlainText,
@@ -392,5 +393,21 @@ describe('renderMarkdown', () => {
     expect(html).toContain('# Heading');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('data-source-line-start="1"');
+  });
+});
+
+describe('needsKatex', () => {
+  it('avoids loading KaTeX for isolated currency values and shell variables', () => {
+    expect(needsKatex('Total cost is $100 today.')).toBe(false);
+    expect(needsKatex('Between $10 and $20 per month.')).toBe(false);
+    expect(needsKatex('Export $HOME and $PATH in your shell.')).toBe(false);
+    expect(needsKatex('Escaped \\$x\\$ should not trigger math.')).toBe(false);
+  });
+
+  it('detects paired inline and display math delimiters', () => {
+    expect(needsKatex('Energy is $E = mc^2$.')).toBe(true);
+    expect(needsKatex('Single variable $x$ works.')).toBe(true);
+    expect(needsKatex('$$\n\\int_0^1 x^2 dx\n$$')).toBe(true);
+    expect(needsKatex('Inline display $$a^2 + b^2 = c^2$$.')).toBe(true);
   });
 });
