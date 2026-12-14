@@ -4,6 +4,7 @@ import {
   isReadLocalMarkdownAssetMessage,
   type ReadLocalMarkdownAssetResponse,
 } from '../../core/localMarkdown';
+import { isRelativeUrl } from '../../core/paths';
 import { cleanupExpiredDocumentHandoffs, createDocumentHandoff } from '../handoffStore';
 
 type ExtensionApi = typeof browser;
@@ -41,9 +42,21 @@ export async function readLocalMarkdownAsset(
   fetcher: typeof fetch = fetch,
 ): Promise<ReadLocalMarkdownAssetResponse> {
   try {
-    const url = new URL(href, sourceUrl);
-    if (url.protocol !== 'file:' || !/\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(url.pathname))
+    const trimmedHref = href.trim();
+    if (!trimmedHref || !isRelativeUrl(trimmedHref) || /^[\\/]/.test(trimmedHref)) {
       return { error: 'invalid-url' };
+    }
+    const source = new URL(sourceUrl);
+    if (source.protocol !== 'file:') return { error: 'invalid-url' };
+    const baseDirectory = new URL('./', source);
+    const url = new URL(trimmedHref, source);
+    if (
+      url.protocol !== 'file:' ||
+      !url.href.startsWith(baseDirectory.href) ||
+      !/\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(url.pathname)
+    ) {
+      return { error: 'invalid-url' };
+    }
     url.hash = '';
     const response = await fetcher(url.href);
     if (!response.ok && response.status !== 0) return { error: 'read-failed' };

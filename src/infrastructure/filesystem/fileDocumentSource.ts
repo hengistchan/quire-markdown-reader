@@ -76,9 +76,9 @@ export class FileDocumentSource implements DocumentSource {
 
   async resolveAsset(href: string, signal?: AbortSignal): Promise<ResolvedAsset> {
     assertNotCancelled(signal);
-    if (this.disposed || !isRelativeUrl(href) || !this.workspace) {
-      return { type: 'unavailable', reason: this.disposed ? 'disposed' : 'unsupported' };
-    }
+    if (this.disposed) return { type: 'unavailable', reason: 'disposed' };
+    if (!isRelativeUrl(href)) return { type: 'unavailable', reason: 'unsupported' };
+    if (!this.workspace) return { type: 'unavailable', reason: 'workspace-required' };
     const path = resolveWorkspacePath(this.file.path, href);
     if (!path) return { type: 'unavailable', reason: 'invalid-path' };
     let request = this.assetRequests.get(path);

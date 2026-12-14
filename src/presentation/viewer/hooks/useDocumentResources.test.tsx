@@ -152,4 +152,16 @@ describe('document resource lifecycle', () => {
     expect(image?.alt).toBe('Fixture — Unavailable');
     expect(image?.hasAttribute('src')).toBe(false);
   });
+
+  it('marks unresolved relative images as unavailable instead of loading them against the extension origin', async () => {
+    const resolver = {
+      dispose: vi.fn(),
+      resolveAsset: vi.fn(async (): Promise<ResolvedAsset> => ({ type: 'unavailable', reason: 'unsupported' })),
+    };
+    const view = render(<Reader resolver={resolver} source="icon/96.png" remote={false} />);
+    const image = view.container.querySelector('img');
+    await waitFor(() => expect(image?.dataset.resourceState).toBe('error'));
+    expect(image?.hasAttribute('src')).toBe(false);
+    expect(image?.alt).toBe('Fixture — Unavailable');
+  });
 });

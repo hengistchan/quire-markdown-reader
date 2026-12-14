@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import type { DocumentResourceResolver, ResolvedAsset } from '../../../application/documents/documentResource';
+import { isRelativeUrl } from '../../../core/paths';
 
 export function useDocumentResources(
   articleRef: RefObject<HTMLElement | null>,
@@ -36,7 +37,7 @@ export function useDocumentResources(
       }
       if (cancelled) return;
       if (result.type === 'unavailable') {
-        if (result.reason === 'unsupported') {
+        if (result.reason === 'unsupported' && !isRelativeUrl(raw)) {
           image.referrerPolicy = options.referrerPolicy;
           image.src = raw;
           image.dataset.resourceState = 'ready';

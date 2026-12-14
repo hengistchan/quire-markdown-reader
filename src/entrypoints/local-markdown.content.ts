@@ -12,6 +12,9 @@ import {
 } from '../core/localMarkdown';
 
 function mountReader(viewerUrl: string, sourceUrl: string): void {
+  const parsedViewerUrl = new URL(viewerUrl);
+  const viewerOrigin =
+    parsedViewerUrl.origin !== 'null' ? parsedViewerUrl.origin : `${parsedViewerUrl.protocol}//${parsedViewerUrl.host}`;
   const iframe = document.createElement('iframe');
   iframe.src = viewerUrl;
   iframe.title = 'Quire Markdown Reader';
@@ -57,7 +60,7 @@ function mountReader(viewerUrl: string, sourceUrl: string): void {
         type: SELECT_LOCAL_MARKDOWN_WORKSPACE_FILE,
         filePath,
       },
-      '*',
+      viewerOrigin,
     );
   });
 }

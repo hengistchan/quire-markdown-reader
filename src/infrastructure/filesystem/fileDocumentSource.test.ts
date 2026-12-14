@@ -143,4 +143,25 @@ describe('local document budgets and assets', () => {
     expect(revoke).toHaveBeenCalledTimes(2);
     await expect(source.resolveAsset('../image.png')).resolves.toMatchObject({ type: 'unavailable' });
   });
+
+  it('reports workspace-required for relative assets in a standalone local file', async () => {
+    const file = {
+      id: 'local:1',
+      name: 'note.md',
+      path: 'note.md',
+      depth: 0,
+      handle: {
+        getFile: vi.fn(async () => ({ size: 6, lastModified: 1, text: async () => '# Note' })),
+      } as unknown as FileSystemFileHandle,
+    };
+    const standalone = new FileDocumentSource(file);
+    await expect(standalone.resolveAsset('images/diagram.png')).resolves.toEqual({
+      type: 'unavailable',
+      reason: 'workspace-required',
+    });
+    await expect(standalone.resolveAsset('data:image/png;base64,AA==')).resolves.toEqual({
+      type: 'unavailable',
+      reason: 'unsupported',
+    });
+  });
 });

@@ -142,6 +142,24 @@ describe('extension entry actions', () => {
     expect(fetcher).toHaveBeenCalledWith('file:///tmp/docs/Meta.png');
   });
 
+  it('rejects parent-directory traversal, absolute paths, and non-relative local asset URLs', async () => {
+    const fetcher = vi.fn();
+
+    await expect(
+      readLocalMarkdownAsset('file:///tmp/docs/README.md', '../secret.png', fetcher as typeof fetch),
+    ).resolves.toEqual({ error: 'invalid-url' });
+    await expect(
+      readLocalMarkdownAsset('file:///tmp/docs/README.md', '%2e%2e/secret.png', fetcher as typeof fetch),
+    ).resolves.toEqual({ error: 'invalid-url' });
+    await expect(
+      readLocalMarkdownAsset('file:///tmp/docs/README.md', '/etc/secret.png', fetcher as typeof fetch),
+    ).resolves.toEqual({ error: 'invalid-url' });
+    await expect(
+      readLocalMarkdownAsset('file:///tmp/docs/README.md', 'file:///tmp/docs/Meta.png', fetcher as typeof fetch),
+    ).resolves.toEqual({ error: 'invalid-url' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('ignores local-import messages without a Markdown file URL or sender tab', async () => {
     const harness = extensionApi();
     registerBrowserHandlers(harness.api);
