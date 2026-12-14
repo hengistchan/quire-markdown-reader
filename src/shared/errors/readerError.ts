@@ -19,6 +19,7 @@ export type ReaderErrorCode =
   | 'remote-network-error'
   | 'remote-http-error'
   | 'remote-too-large'
+  | 'remote-unsupported-type'
   | 'resource-unavailable'
   | 'storage-failed';
 
@@ -59,6 +60,8 @@ export function readerErrorMessage(error: ReaderError, t: (key: TranslationKey) 
       return t('remoteTimeout');
     case 'remote-too-large':
       return t('remoteTooLarge');
+    case 'remote-unsupported-type':
+      return t('remoteUnsupportedType');
     case 'remote-http-error':
       return `${t('remoteServerError')} ${error.details?.status ?? ''}.`;
     case 'remote-network-error':
@@ -73,6 +76,8 @@ export function toReaderError(error: unknown, fallback: ReaderErrorCode): Reader
   if (error instanceof RemoteDocumentError) {
     if (error.code === 'invalid-url') return { code: 'invalid-url', cause: error, retryable: false };
     if (error.code === 'too-large') return { code: 'remote-too-large', cause: error, retryable: false };
+    if (error.code === 'unsupported-content-type')
+      return { code: 'remote-unsupported-type', cause: error, retryable: false };
     if (error.code === 'timeout') return { code: 'remote-timeout', cause: error, retryable: true };
     if (error.code === 'http-error') {
       return {

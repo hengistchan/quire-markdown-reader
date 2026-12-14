@@ -24,6 +24,7 @@ describe('toReaderError', () => {
   it.each([
     ['invalid-url', 'invalid-url', false],
     ['too-large', 'remote-too-large', false],
+    ['unsupported-content-type', 'remote-unsupported-type', false],
     ['timeout', 'remote-timeout', true],
     ['network-error', 'remote-network-error', true],
     ['cancelled', 'remote-network-error', true],
@@ -54,6 +55,7 @@ describe('toReaderError', () => {
       'linked-file-missing',
       'remote-timeout',
       'remote-too-large',
+      'remote-unsupported-type',
       'remote-network-error',
       'resource-unavailable',
       'storage-failed',

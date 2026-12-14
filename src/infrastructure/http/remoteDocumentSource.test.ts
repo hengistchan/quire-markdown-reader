@@ -103,6 +103,34 @@ describe('fetchRemoteMarkdown', () => {
       }),
     ).rejects.toMatchObject({ code: 'network-error' } satisfies Partial<RemoteMarkdownError>);
   });
+
+  it('rejects HTML and binary content types while allowing Markdown, plain text, and raw streams', async () => {
+    await expect(
+      fetchRemoteMarkdown(
+        'https://example.com/login',
+        undefined,
+        async () =>
+          new Response('<html><body>Sign in</body></html>', {
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          }),
+      ),
+    ).rejects.toMatchObject({ code: 'unsupported-content-type' } satisfies Partial<RemoteMarkdownError>);
+
+    await expect(
+      fetchRemoteMarkdown(
+        'https://example.com/doc.pdf',
+        undefined,
+        async () => new Response('%PDF-1.7', { headers: { 'content-type': 'application/pdf' } }),
+      ),
+    ).rejects.toMatchObject({ code: 'unsupported-content-type' } satisfies Partial<RemoteMarkdownError>);
+
+    const markdown = await fetchRemoteMarkdown(
+      'https://example.com/raw.md',
+      undefined,
+      async () => new Response('# Raw', { headers: { 'content-type': 'application/octet-stream' } }),
+    );
+    expect(markdown.document?.markdown).toBe('# Raw');
+  });
 });
 
 describe('RemoteDocumentSource redirects', () => {
